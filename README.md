@@ -79,7 +79,7 @@ With `sudo ./install.sh --updates` (plus the other options you use), the Pi's ow
 
 Once a day it asks `appalogue.com` if there is something new. It only accepts a version that is signed with Berry Alive's own key and is newer than yours, so a website that was broken into cannot put anything else on your Pi. Other devices on your network cannot start an update.
 
-*Not live yet: this copy has no key to check with, so the installer says so when you add `--updates`. Until then, run `git pull` and then the installer again.*
+*New: no update has been published this way yet, so for now it finds nothing.*
 
 ## Use the terminal
 

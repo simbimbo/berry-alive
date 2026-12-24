@@ -48,7 +48,7 @@ TERMINAL = os.environ.get('BERRY_TERMINAL') or '/run/berry-alive-terminal/socket
 DESKTOP = os.environ.get('BERRY_DESKTOP') or '/run/berry-alive-desktop/socket'       # the helper for hands on the Pi's own screen (desktop.py)
 APPSTORE = os.environ.get('BERRY_STORE') or '/run/berry-alive-store/socket'          # the app store, if the owner turned it on (store.py)
 UPDATES = os.environ.get('BERRY_UPDATE') or '/run/berry-alive-update/socket'          # one-tap updates, if the owner turned them on (update.py)
-VERSION = '0.2.0'
+VERSION = '0.3.0'
 
 HZ, PAGE = os.sysconf('SC_CLK_TCK'), os.sysconf('SC_PAGE_SIZE')
 NCPU = os.cpu_count() or 1

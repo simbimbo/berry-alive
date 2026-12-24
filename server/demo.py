@@ -155,7 +155,7 @@ class Demo:
             def answer(self, q):
                 if q['op'] == 'go' and not self.job.get('step'): threading.Thread(target=self.work, daemon=True).start()
                 if q['op'] == 'seen': self.job = {}
-                return {'now': '0.2.0', 'new': None if self.job.get('ok') else self.to, 'job': self.job or None} if q['op'] == 'state' else {'ok': True}
+                return {'now': update.version(), 'new': None if self.job.get('ok') else self.to, 'job': self.job or None} if q['op'] == 'state' else {'ok': True}
         return update.serve(Pretend(), path)
 
     def past_checkups(self):
