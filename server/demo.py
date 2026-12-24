@@ -9,6 +9,7 @@ import math
 import os
 import random
 import tempfile
+import threading
 import time
 import zipfile
 
@@ -116,7 +117,7 @@ class Demo:
         known = {'US': 'United States', 'GB': 'Britain (UK)', 'DE': 'Germany', 'FR': 'France', 'CA': 'Canada', 'AU': 'Australia', 'ES': 'Spain', 'IN': 'India'}
         class Card(firststart.First):
             def __init__(self): self.owner, self.settings, self.lock, self.busy, self.names, self.keys, self.now, self.code, self.new = 'me', '', threading.Lock(), False, known, {'us': 'English (US)', 'gb': 'English (UK)', 'de': 'German', 'fr': 'French', 'es': 'Spanish'}, 'us', None, True
-            zones = {'US': [1, 2], 'CA': [1, 2], 'AU': [1, 2], 'ES': [1, 2]}
+            zones = {'US': ['America/New_York', 'America/Chicago']}
             def country(self): return self.code
             def find(self, *a): return self.now
             def fresh(self): return self.new

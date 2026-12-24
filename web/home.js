@@ -13,6 +13,7 @@ const I = {
 };
 const tile = (k, icon, c, name, sub, what, warn) => `<button type="button" class="big" data-key="${k}" ${what} data-own="data-busy" style="--c:var(--${c})"><i><svg viewBox="0 0 24 24" aria-hidden="true">${I[icon]}</svg></i><b>${esc(name)}</b><span class="${warn ? 'warn' : ''}">${esc(sub)}</span></button>`;
 const act = (what, text, cls = 'do') => `<button type="button" class="${cls}" data-key="h${esc(what)}" data-home="${esc(what)}">${esc(text)}</button>`;
+const card = () => { const v = shelf()?.here && live('first', 'api/first', cache.first?.v?.off ? 6e5 : 4000).v; return v && !v.off && !v.error ? v : null; };      // only on a card that came with Berry Alive on it
 const shelf = () => live('shelf', 'api/apps', 15000).v, air = () => live('air', 'api/wifi', 3000);
 
 /* ---------- a new version. It is offered, never forced ---------- */
@@ -48,12 +49,12 @@ export function home(s) {
 }
 
 /* ---------- a keyboard on the screen, for one line of text. What is typed stays here until it is sent ---------- */
-let text = '', layer = 'abc', open = null, oops = '', sent = false, bye = '';
-export const leaveHome = () => { text = ''; open = null; oops = ''; layer = 'abc'; bye = ''; };
-const keyboard = () => { const b = (k, t = k, c = '') => `<button type="button" class="${c}" data-key="k${esc(k)}" data-home="key/${esc(k)}">${esc(t)}</button>`; return `<div class="kb" data-key="kb">${BOARD[layer].map((r, i) => `<div>${i === 3 ? b('Shift', '\u21e7', layer === 'ABC' ? 'w lit' : 'w') : ''}${[...r].map(c => b(c)).join('')}${i === 3 ? b('Del', '\u232b', 'w') : ''}</div>`).join('')}<div>${b('Layer', layer === '#+=' ? 'abc' : '#+=', 'w')}${b('Space', 'space', 'sp')}${b('Join', 'Join', 'w go')}</div></div>`; };
+let mine = false, text = '', layer = 'abc', open = null, oops = '', sent = false, bye = '';
+export const leaveHome = () => { text = ''; open = null; mine = false; oops = ''; layer = 'abc'; bye = ''; };
+const keyboard = () => { const b = (k, t = k, c = '') => `<button type="button" class="${c}" data-key="k${esc(k)}" data-home="key/${esc(k)}">${esc(t)}</button>`; return `<div class="kb" data-key="kb">${BOARD[layer].map((r, i) => `<div>${i === 3 ? b('Shift', '\u21e7', layer === 'ABC' ? 'w lit' : 'w') : ''}${[...r].map(c => b(c)).join('')}${i === 3 ? b('Del', '\u232b', 'w') : ''}</div>`).join('')}<div>${b('Layer', layer === '#+=' ? 'abc' : '#+=', 'w')}${b('Space', 'space', 'sp')}${b('Join', mine ? 'Save' : 'Join', 'w go')}</div></div>`; };
 function key(k) {
   oops = '';
-  if (k === 'Join') return join(open, text);
+  if (k === 'Join') return mine ? save(text) : join(open, text);
   if (k === 'Shift') layer = layer === 'ABC' ? 'abc' : 'ABC'; else if (k === 'Layer') layer = layer === '#+=' ? 'abc' : '#+=';
   else if (k === 'Del') text = [...text].slice(0, -1).join(''); else { text = (text + (k === 'Space' ? ' ' : k)).slice(0, 63); if (layer === 'ABC') layer = 'abc'; }
   redraw();
@@ -81,6 +82,33 @@ function wifiBody() {
     (nets ? `<div class="dls" data-key="nets">${nets}</div>` : note('No networks in reach. Move the Pi closer to the router.')) + note('Is yours not here? The Pi may be too far from the router, or the network may be hidden.');
 }
 export const wifiPage = () => ({ t: open ?? 'Wi-Fi', h: wifiBody() });
+
+/* ---------- a card that came with Berry Alive on it: the country, the keyboard and a first password ---------- */
+const COMMON = ['US', 'GB', 'CA', 'AU', 'IN', 'DE', 'FR', 'ES', 'IT', 'NL', 'BR', 'MX'];
+const typed = () => `<p class="typed" data-key="typed" aria-live="polite">${esc(text)}<i></i></p>${keyboard()}`;
+async function save(password) {
+  if (sent) return; sent = true; oops = '';
+  try { await post('api/first/password', { id: password }); if (cache.first?.v) cache.first.v.fresh = false; text = ''; open = null; mine = false; } catch (e) { oops = e.message; } finally { sent = false; redraw(); }
+}
+const none = t => ({ t, h: note("This is not available here. Use the settings on the Pi's own desktop.") });
+export function countryPage(s, part) {
+  const v = card(); if (!v) return none('Country');
+  const list = a => a.map(([c, name]) => `<button type="button" class="dl pick${c === v.country ? ' on' : ''}" data-key="${c}" data-home="country/${c}"><b>${esc(name)}</b></button>`).join(''), plain = x => x.normalize('NFD')[0].toUpperCase();
+  if (part) return { t: 'Countries with ' + part, h: wrong() + `<div class="dls" data-key="all">${list(v.countries.filter(x => plain(x[1]) === part))}</div>` };
+  return { t: 'Which country are you in?', h: (welcomed() ? '' : steps('c')) + lead('Wi-Fi follows different rules in each country. This also sets the keyboard.') + wrong() + `<div class="dls" data-key="common">${list(COMMON.map(c => v.countries.find(x => x[0] === c)).filter(Boolean))}</div>` +
+    `<div data-key="az"><h2>Another country</h2><div class="az">${[...new Set(v.countries.map(x => plain(x[1])))].sort().map(l => `<button type="button" data-key="${esc(l)}" data-go="country:${esc(l)}">${esc(l)}</button>`).join('')}</div></div>` };
+}
+export function keyboardPage() {
+  const v = card(); if (!v) return none('Keyboard');
+  return { t: 'Which keyboard do you have?', h: lead('Choose the one that puts the right letters on the screen.') + wrong() + (v.busy ? note('Changing it. This takes a few seconds.') : '') + `<div class="dls" data-key="keys">${v.keyboards.map(([k, name]) => pick('k' + k, k === v.keyboard, name, k === v.keyboard ? 'This one is on' : 'Tap to use it', `data-home="keyboard/${k}"`)).join('')}</div>` };
+}
+export const noPassword = () => !!card()?.fresh;
+function passwordBody(v) {
+  if (open != null && mine) return (wrong() || '<p class="note" data-key="tip">At least 8 characters. Write it down somewhere safe.</p>') + typed();
+  if (!v.fresh) return lead('This Pi has a password.') + note('To change it, open the terminal and type passwd. Nobody can look it up for you, so keep it somewhere safe.');
+  return lead('Your Pi has no password yet. You only need one to install programs you downloaded yourself, or for commands that change the system. The app store does not need it.') + act('password', 'Choose a password');
+}
+export function passwordPage() { const v = card(); return v ? { t: 'Password for this Pi', h: passwordBody(v) } : none('Password'); }
 
 /* ---------- turning off ---------- */
 export function offPage() {
@@ -112,17 +140,22 @@ export function zonePage(s, part) {
     (Intl.supportedValuesOf ? `<div data-key="parts"><h2>Somewhere else</h2><div class="dls">${PARTS.map(p => pick('p' + p, false, p, 'Choose a city', `data-go="zone:${p}"`)).join('')}</div></div>` : '') };
 }
 
-/* ---------- the welcome: three short steps, once ---------- */
+/* ---------- the welcome: three short steps, once, and two more on a ready-made card ---------- */
 const KEY = 'berry.welcomed'; let mem = false;
 export const welcomed = () => { try { return mem || !!localStorage.getItem(KEY); } catch { return mem; } };
 export const done = () => { mem = true; try { localStorage.setItem(KEY, '1'); } catch { /* it is asked again next time */ } };
-const steps = n => `<div class="dots" data-key="steps" aria-label="Step ${n} of 3">${[1, 2, 3].map(i => `<i class="${i <= n ? 'on' : ''}"></i>`).join('')}</div>`;
+const steps = n => { const all = card() ? ['1', 'c', '2', 'pw', '3'] : ['1', '2', '3'], at = all.indexOf(String(n)) + 1; return `<div class="dots" data-key="steps" aria-label="Step ${at} of ${all.length}">${all.map((x, i) => `<i class="${i < at ? 'on' : ''}"></i>`).join('')}</div>`; };
 export function hiPage(s, n) {
-  if (n === '1') return { t: 'Hello!', h: steps(1) + `<p class="lead"><b>This is your ${esc(s.model.name)}.</b> It is a small computer, and you cannot break it by looking around.</p>` + lead('The berry is alive: every red bead is a program that is running right now.') + '<button type="button" class="do" data-key="next" data-go="hi:2">Next</button>' };
+  if (n === '1') return { t: 'Hello!', h: steps(1) + `<p class="lead"><b>This is your ${esc(s.model.name)}.</b> It is a small computer, and you cannot break it by looking around.</p>` + lead('The berry is alive: every red bead is a program that is running right now.') + '<button type="button" class="do" data-key="next" data-go="' + (card() ? 'hi:c' : 'hi:2') + '">Next</button>' };
+  if (n === 'c') { const p = countryPage(s); return card()?.country ? { ...p, h: p.h + '<button type="button" class="do" data-key="next" data-go="hi:2">Next</button>' } : p; }
+  if (n === 'pw') {
+    const v = card(); if (!v) return none('Password'); if (open != null) return { t: 'Choose a password', h: passwordBody(v) };
+    return { t: v.fresh ? 'A password for later' : 'Your password is set', h: steps('pw') + passwordBody(v) + `<button type="button" class="do${v.fresh ? ' stop' : ''}" data-key="next" data-go="hi:3">${v.fresh ? 'Do this later' : 'Next'}</button>` };
+  }
   if (n === '2') {
     const body = wifiBody(), typing = open != null, ok = online(), busy = cache.air?.v?.job && !cache.air.v.job.done;
     if (typing || busy) return { t: typing ? open : 'Get online', h: body };
-    return { t: ok ? 'You are online' : 'Get online', h: steps(2) + (ok ? lead('Your Pi can reach the internet.') + (early() ? waiting() : `<p class="lead" data-key="now">${esc(itIs())} Is that right?</p>`) : body) + `<button type="button" class="do${ok ? '' : ' stop'}" data-key="next" data-go="hi:3">${!ok ? 'Do this later' : early() ? 'Next' : 'Yes, next'}</button>${ok ? '<button type="button" class="do stop" data-key="zone" data-go="zone">' + (early() ? 'Choose where you are' : 'The time is wrong') + '</button>' : ''}` };
+    return { t: ok ? 'You are online' : 'Get online', h: steps(2) + (ok ? lead('Your Pi can reach the internet.') + (early() ? waiting() : `<p class="lead" data-key="now">${esc(itIs())} Is that right?</p>`) : body) + `<button type="button" class="do${ok ? '' : ' stop'}" data-key="next" data-go="${card() ? 'hi:pw' : 'hi:3'}">${!ok ? 'Do this later' : early() ? 'Next' : 'Yes, next'}</button>${ok ? '<button type="button" class="do stop" data-key="zone" data-go="zone">' + (early() ? 'Choose where you are' : 'The time is wrong') + '</button>' : ''}` };
   }
   const v = shelf(), st = v?.store && live('store', 'api/store', 5000).v, small = s.mem && s.mem.total < 1900, has = id => st?.apps.find(a => a.id === id && !(a.big && small));
   const l = [['bubble', 'game', 'storage', 'Play a game'], ['tuxpaint', 'draw', 'power', 'Draw something'], ['scratch', 'code', 'net', 'Make my own game'], ['thonny', 'code', 'compute', 'Learn to program'], ['office', 'write', 'usb', 'Write a letter']].filter(x => has(x[0])).filter((x, i, a) => x[0] !== 'thonny' || !a.some(y => y[0] === 'scratch'));
@@ -139,8 +172,10 @@ export async function homeTap(what, go) {
   if (op === 'update' || op === 'seen') { try { await post(op === 'seen' ? 'api/update/seen' : 'api/update/go'); oops = ''; } catch (e) { oops = e.message; } if (cache.news) cache.news.t = 0; if (op === 'seen' && !oops) { cache.news.v = null; return go.home(); } return redraw(); }
   if (op === 'clock') { setClock(x); go.clock(); return redraw(); }
   if (op === 'zone') { try { await post('api/time/zone', { name: x }); oops = ''; } catch (e) { oops = e.message; return redraw(); } return go.back(document.querySelector('#ititle').textContent === 'Where are you?' ? 1 : 2); }
+  if (op === 'password') { open = 'password'; mine = true; text = ''; oops = ''; return redraw(); }
+  if (op === 'country' || op === 'keyboard') { try { await post('api/first/' + op, { id: x }); oops = ''; } catch (e) { oops = e.message; } if (cache.first) cache.first.t = 0; if (oops || op === 'keyboard') return redraw(); return welcomed() ? go.home() : go.to('hi:2'); }
   if (op === 'first') { done(); return go.first('get:' + x); }
   if (op === 'around') { done(); return go.home(); }
   if (op === 'inside') return go.inside();
 }
-export const typing = () => open != null, stopTyping = () => { open = null; text = ''; oops = ''; redraw(); };
+export const typing = () => open != null, stopTyping = () => { open = null; mine = false; text = ''; oops = ''; redraw(); };

@@ -1,0 +1,4 @@
+[Desktop Entry]
+Type=Application
+Name=Berry Alive
+Exec=/usr/local/bin/berry-alive-kiosk

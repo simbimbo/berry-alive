@@ -86,10 +86,10 @@ class First:
             if q['op'] == 'country':
                 if v not in self.names: return {'error': 'This Pi does not know that country.'}
                 if not self.tool('do_wifi_country', v): return {'error': 'It did not work this time. Try again.'}
-                zones = self.zones.get(v, [])             # a country with one time has nothing to ask about
-                if len(zones) == 1: self.run('timedatectl', 'set-timezone', zones[0])
+                zones = self.zones.get(v, [])             # the main one comes first in the system's list. The welcome asks if the time is right
+                if zones: self.run('timedatectl', 'set-timezone', zones[0])
                 self.later(USUAL.get(v, 'us'))
-                return {'ok': True, 'zones': len(zones)}
+                return {'ok': True}
             if q['op'] == 'keyboard':
                 if v not in self.keys: return {'error': 'This Pi does not know that keyboard.'}
                 self.later(v)

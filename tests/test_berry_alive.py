@@ -1015,15 +1015,15 @@ class FirstStart(unittest.TestCase):
         s = self.first.do({'op': 'state'})
         self.assertEqual((s['country'], s['keyboard'], s['fresh'], s['keyboards']), (None, 'us', True, [['us', 'English (US)'], ['de', 'German']]))
 
-    def test_a_country_brings_its_keyboard_and_its_only_time_zone(self):
-        self.assertEqual(self.first.do({'op': 'country', 'id': 'FR'}), {'ok': True, 'zones': 1})
+    def test_a_country_brings_its_keyboard_and_time_zone(self):
+        self.assertEqual(self.first.do({'op': 'country', 'id': 'FR'}), {'ok': True})
         self.rest()
         self.assertEqual([c for c, _ in self.did], [('raspi-config', 'nonint', 'do_wifi_country', 'FR'), ('timedatectl', 'set-timezone', 'Europe/Paris'), ('raspi-config', 'nonint', 'do_configure_keyboard', 'fr')])
         self.assertEqual(self.first.do({'op': 'state'})['country'], 'FR')
         self.did.clear()
-        self.assertEqual(self.first.do({'op': 'country', 'id': 'DE'})['zones'], 2)
+        self.assertEqual(self.first.do({'op': 'country', 'id': 'JP'}), {'ok': True})
         self.rest()
-        self.assertNotIn('timedatectl', [c[0] for c, _ in self.did])
+        self.assertEqual([c for c, _ in self.did if c[0] != 'passwd'], [('raspi-config', 'nonint', 'do_wifi_country', 'JP'), ('raspi-config', 'nonint', 'do_configure_keyboard', 'us')])
 
     def test_only_what_this_pi_knows(self):
         for op, v in (('country', 'XX'), ('country', 'DE; rm'), ('country', None), ('keyboard', 'custom'), ('keyboard', '-h'), ('keyboard', 'us"'), ('halt', 'x'), ('password', 'short'), ('password', 'a line\nroot:x12345'), ('password', None)):

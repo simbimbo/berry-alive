@@ -136,6 +136,12 @@ Two things are only on the Pi's own screen unless you say otherwise. For the ter
 
 To update, run `git pull` and then `sudo ./install.sh` again with the same options.
 
+## A ready-made card
+
+`sudo tools/make-card.sh FOLDER` makes one image file with Raspberry Pi OS and Berry Alive on it, to put on a memory card. It is new and has not been tried on a real Pi yet.
+
+A card like that knows nothing about its owner. The welcome asks for the country, which sets the Wi-Fi rules, the keyboard and the time, then for the Wi-Fi, and offers to set a password. Until there is one, nobody can sign in from another device and `sudo` does not work. The app store and updates work without it. The first password can be chosen by whoever is at the Pi's own screen, once. It goes straight to the system, and is never part of a command, the recordings or the logs.
+
 ## Things to try
 
 - **Tap anything.** Every part opens, and most readings tell you where they come from when you tap them.
