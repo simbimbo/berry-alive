@@ -61,7 +61,7 @@ function seek(t) { const end = V.live?.t || Date.now() / 1000; cursor = t == nul
 let checkAt;
 function apply() {
   if (!V.live) return;
-  if (Sc.build(V.live) && !V.fly) V.cam = stack.length ? V.cam : Sc.homeCam();
+  if (Sc.build(V.live) && !V.fly) V.cam = V.only && N.berry ? Sc.frame(N.berry.r, 1.08) : stack.length ? V.cam : Sc.homeCam();     // something was plugged in or came back
   const r = cursor != null && near(cursor), s = r ? pastState(r) : V.live;
   const at = V.live.check?.step; if (at !== checkAt) { checkAt = at; if (stack.at(-1) === 'checkup') { show('keep'); if (!at) $('#ibody').scrollTop = 0; } }
   V.S = s; V.recent = r ? (D.recent[0]?.[0] < cursor - 60 ? D.recent : D.hist).filter(q => q[0] <= cursor) : D.recent;
