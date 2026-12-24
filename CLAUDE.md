@@ -1,0 +1,16 @@
+# Berry Alive
+
+A live, animated picture of the one Raspberry Pi it runs on. `README.md` says what it does, how to run it and what each file holds.
+
+## Rules
+- Nothing on the page moves without a real reading behind it. A missing sensor is left out, never made up.
+- Only this Pi. No views of other machines.
+- Standard library Python on the server and plain JavaScript on the page. No dependencies, no build step, no outside downloads.
+- Read only: the server answers GET requests and changes nothing.
+- Never send command arguments, file contents or account names to the page.
+- This repository is meant to be public. Put nothing personal in it: no names, addresses, host names or email.
+
+## Checks
+- `python3 -m unittest discover tests`
+- Look at the page in every model: `python3 server/berry_alive.py --demo pi5` (also `pi4`, `pi3`, `zero`), wide and phone-sized.
+- Say plainly which models were tested on real hardware. So far that is only the Pi 5.
