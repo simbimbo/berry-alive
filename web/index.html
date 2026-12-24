@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Berry Alive</title><link rel="icon" href="icon.svg" type="image/svg+xml"><link rel="stylesheet" href="app.css"></head>
+<body>
+<main id="stage" aria-label="A picture of this Raspberry Pi. Press P for a list of its parts.">
+  <canvas id="c0"></canvas><canvas id="c1"></canvas><canvas id="c2"></canvas>
+</main>
+<header id="top">
+  <button id="home" type="button">Berry Alive</button>
+  <button id="say" type="button" aria-live="polite"><i></i><span>Connecting to the Pi</span></button>
+  <span id="demo" hidden>Demo</span>
+  <button id="tour" type="button">Tour</button>
+  <time id="clock"></time>
+</header>
+<nav id="layers" aria-label="Show one kind of flow"></nav>
+<section id="insp" hidden aria-label="Details">
+  <div id="ihead"><button id="back" type="button" aria-label="Back"><svg viewBox="0 0 20 20"><path d="M12.5 4 6.5 10l6 6"/></svg></button><h1 id="ititle"></h1><button id="close" type="button" aria-label="Close"><svg viewBox="0 0 20 20"><path d="M5 5l10 10M15 5 5 15"/></svg></button></div>
+  <div id="ibody" tabindex="0"></div>
+</section>
+<footer id="time">
+  <button id="live" type="button">Live</button>
+  <button id="play" type="button" aria-label="Replay this period"><svg viewBox="0 0 20 20"><path d="M6 4l10 6-10 6z"/></svg></button>
+  <button id="lay" type="button"></button>
+  <div id="tl"><canvas id="tlc" tabindex="0" role="slider" aria-label="Time. Drag to rewind the picture." aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"></canvas><output id="tlo" hidden></output></div>
+  <div id="ranges" role="group" aria-label="Period"><button data-h="1" type="button">1 h</button><button data-h="24" type="button">24 h</button><button data-h="168" type="button">7 d</button></div>
+</footer>
+<div id="toasts" aria-live="polite"></div>
+<div id="tip" hidden></div>
+<script type="module" src="main.js"></script>
+</body></html>

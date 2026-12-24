@@ -1,0 +1,95 @@
+#!/bin/sh
+# Installs Berry Alive as a background service. Run it again to update or to change an option.
+set -eu
+
+PORT=3141 FOLDERS= ALLOW= ACTION=install
+APP=/opt/berry-alive UNITS=/etc/systemd/system
+
+usage() {
+  cat <<TEXT
+Usage: sudo ./install.sh [options]
+
+  --port N       web page port (default 3141)
+  --folders      also measure private folders, so you can see what fills the disk.
+                 Their names become visible to everyone on your network.
+  --allow NET    also answer this network, for example a VPN: --allow 100.64.0.0/10
+  --uninstall    remove Berry Alive (keeps its recordings and tells you where they are)
+TEXT
+}
+fail() { echo "$1" >&2; exit 1; }
+
+while [ $# -gt 0 ]; do
+  case $1 in
+    --port) [ $# -gt 1 ] || fail "--port needs a number."; PORT=$2; shift ;;
+    --allow) [ $# -gt 1 ] || fail "--allow needs a network, such as 100.64.0.0/10."; ALLOW=$2; shift ;;
+    --folders) FOLDERS=1 ;;
+    --uninstall) ACTION=uninstall ;;
+    -h|--help) usage; exit 0 ;;
+    *) usage >&2; exit 2 ;;
+  esac
+  shift
+done
+
+[ "$(id -u)" = 0 ] || fail "Please run this with sudo."
+command -v systemctl >/dev/null || fail "This installer needs systemd. You can still run: python3 server/berry_alive.py"
+
+if [ $ACTION = uninstall ]; then
+  systemctl disable --now berry-alive.service berry-alive-folders.timer 2>/dev/null || true
+  rm -f $UNITS/berry-alive.service $UNITS/berry-alive-folders.service $UNITS/berry-alive-folders.timer /etc/default/berry-alive
+  rm -rf $APP /run/berry-alive-folders
+  systemctl daemon-reload
+  echo "Berry Alive is removed."
+  [ ! -d /var/lib/private/berry-alive ] || echo "Its recordings are still in /var/lib/private/berry-alive. Delete that folder if you don't want them."
+  exit 0
+fi
+
+case $PORT in ''|*[!0-9]*) fail "The port must be a number." ;; esac
+[ "$PORT" -ge 1024 ] && [ "$PORT" -le 65535 ] || fail "Choose a port from 1024 to 65535."
+python3 -c 'import sys; sys.exit(sys.version_info < (3, 9))' 2>/dev/null || fail "Berry Alive needs Python 3.9 or newer."
+[ -z "$ALLOW" ] || python3 -c 'import ipaddress, sys; ipaddress.ip_network(sys.argv[1])' "$ALLOW" 2>/dev/null || fail "$ALLOW is not a network. Example: 100.64.0.0/10"
+
+cd "$(dirname "$0")"
+[ -f server/berry_alive.py ] || fail "Run this from the Berry Alive folder."
+[ "$(pwd -P)" != $APP ] || fail "Run this from your download, not from $APP."
+
+systemctl stop berry-alive.service 2>/dev/null || true
+python3 -c 'import socket, sys; s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); s.bind(("", int(sys.argv[1])))' "$PORT" 2>/dev/null ||
+  fail "Port $PORT is already in use. Choose another one with --port."
+
+rm -rf $APP.new
+mkdir -p $APP.new
+cp -R server web README.md LICENSE $APP.new/
+chown -R root:root $APP.new
+chmod -R u=rwX,go=rX $APP.new
+rm -rf $APP
+mv $APP.new $APP
+
+groups=
+for g in video gpio systemd-journal; do getent group $g >/dev/null && groups="$groups $g"; done
+sed -e "s|@GROUPS@|${groups# }|" -e "s|@ALLOW@|$ALLOW|" install/berry-alive.service > $UNITS/berry-alive.service
+{
+  echo "BERRY_PORT=$PORT"
+  [ -z "$ALLOW" ] || echo "BERRY_ALLOW=$ALLOW"
+  [ -z "$FOLDERS" ] || echo "BERRY_DU=/run/berry-alive-folders/sizes"
+} > /etc/default/berry-alive
+
+if [ -n "$FOLDERS" ]; then
+  cp install/berry-alive-folders.service install/berry-alive-folders.timer $UNITS/
+else
+  systemctl disable --now berry-alive-folders.timer 2>/dev/null || true
+  rm -f $UNITS/berry-alive-folders.service $UNITS/berry-alive-folders.timer
+  rm -rf /run/berry-alive-folders
+fi
+
+systemctl daemon-reload
+[ -z "$FOLDERS" ] || systemctl enable --now berry-alive-folders.timer
+systemctl enable --quiet berry-alive.service
+systemctl restart berry-alive.service
+
+i=0
+until python3 -c 'import sys, urllib.request; urllib.request.urlopen("http://127.0.0.1:%s/api/state" % sys.argv[1], timeout=2)' "$PORT" 2>/dev/null; do
+  i=$((i + 1))
+  [ $i -lt 15 ] || fail "It was installed but does not answer. To see why: journalctl -u berry-alive -n 30"
+  sleep 1
+done
+echo "It's alive! Open http://$(hostname).local:$PORT"

@@ -1,0 +1,39 @@
+[Unit]
+Description=Berry Alive, a live picture of this Raspberry Pi
+Documentation=file:/opt/berry-alive/README.md
+After=network.target
+
+[Service]
+ExecStart=/usr/bin/python3 -B /opt/berry-alive/server/berry_alive.py
+EnvironmentFile=-/etc/default/berry-alive
+Restart=always
+RestartSec=5
+Nice=5
+MemoryMax=200M
+
+# It runs as a throwaway account that owns nothing and cannot write anywhere but its own folder.
+DynamicUser=yes
+StateDirectory=berry-alive
+SupplementaryGroups=@GROUPS@
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+
+# Home networks only: it cannot reach the internet, and the internet cannot reach it.
+IPAddressDeny=any
+IPAddressAllow=localhost link-local 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 fc00::/7 @ALLOW@
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,20 @@
+# Optional (install.sh --folders). Measures how big every folder is, including private ones.
+# It can read everything, so it gets no network and can write to one place only.
+[Unit]
+Description=Berry Alive folder sizes
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c 'du -xk -d 5 / > /run/berry-alive-folders/new 2>/dev/null; mv /run/berry-alive-folders/new /run/berry-alive-folders/sizes'
+Nice=19
+IOSchedulingClass=idle
+RuntimeDirectory=berry-alive-folders
+RuntimeDirectoryPreserve=yes
+CapabilityBoundingSet=CAP_DAC_READ_SEARCH
+NoNewPrivileges=yes
+PrivateNetwork=yes
+RestrictAddressFamilies=none
+ProtectSystem=strict
+ProtectHome=read-only
+ProtectKernelModules=yes
+RestrictNamespaces=yes
