@@ -397,6 +397,7 @@ class Shelf:
                 c = self.browser(f'http://localhost:{int(i)}/')
                 return self.go(f'web{int(i)}', f'Web page {int(i)}', c, self.home, False) if c else {'error': 'There is no web browser on this Pi.'}
             if what == 'start':
+                if i not in self.apps(): self.read = 0.0  # it may have been installed a moment ago
                 a = self.apps().get(i)
                 return self.go(i, a['name'], words(a['exec'], name=a['name']), self.home, a['terminal']) if a else {'error': 'That app is not there any more.'}
             path = self.path(i)

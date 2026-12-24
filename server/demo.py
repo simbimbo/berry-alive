@@ -92,6 +92,34 @@ class Demo:
         shelf.command = lambda path, kind: ['true']
         return shelf
 
+    def store(self):
+        """The app store, with a library in which nothing is real."""
+        import store
+        class Pretend:
+            there, count, halt, sizes = {'thonny': '1', 'vlc': '1', 'tuxpaint': '2'}, 0, False, {}
+            def versions(self, packages): return {p: (self.there.get(p), '2') for p in packages}
+            def changed(self): return self.count
+            def age(self): return 0
+            def free(self): return 41 * GB
+            def plan(self, what, packages):
+                size = 20 + sum(map(ord, packages[0])) % 90
+                return {'ok': True, 'why': '', 'new': [p for p in packages if self.there.get(p) != '2'] if what == 'install' else [], 'gone': [] if what == 'install' else list(packages), 'get': size * 1000000, 'space': size * 3100000}
+            def run(self, args, tell):
+                self.halt = False
+                for i in range(0, 101, 4):
+                    if self.halt: return False, ''
+                    tell(i)
+                    time.sleep(.16)
+                if args[0] == 'remove': self.there = {k: v for k, v in self.there.items() if k not in args}
+                elif '--download-only' not in args: self.there = {**self.there, **{p: '2' for p in args[1:] if p[0] != '-'}}
+                self.count += 1
+                return True, ''
+            def refresh(self, tell): return self.run(['update'], tell)
+            def stop(self): self.halt = True
+            def repair(self): pass
+            def tidy(self): pass
+        return store.Store(Pretend(), tempfile.mkdtemp())
+
     def past_checkups(self):
         import checkup
         w = {'start': 49, 'peak': 81.2 if self.board != 'zero' else 71.5, 'secs': 40, 'flags': 4 if self.board != 'zero' else 0, 'vmin': 4.98 if self.board == 'pi5' else None, 'hot': False}

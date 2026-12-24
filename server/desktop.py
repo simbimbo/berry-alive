@@ -316,6 +316,7 @@ def still_there():
 
 
 def main():
+    os.environ['PATH'] = ':'.join(dict.fromkeys(os.environ.get('PATH', '/usr/local/bin:/usr/bin:/bin').split(':') + ['/usr/local/games', '/usr/games']))      # a service does not get the folder with the games
     path = os.environ.get('BERRY_DESKTOP') or '/run/berry-alive-desktop/socket'
     if os.getuid() == 0: sys.exit('Run this from your own account, not as root.')
     if not app(): sys.exit('No terminal app was found.')

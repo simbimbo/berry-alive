@@ -21,6 +21,7 @@ import demo  # noqa: E402
 import desktop  # noqa: E402
 import launch  # noqa: E402
 import pins  # noqa: E402
+import store  # noqa: E402
 import terminal  # noqa: E402
 
 
@@ -453,6 +454,145 @@ class StartingThings(unittest.TestCase):
                 v.apps('/api/apps/look/' + self.files()['a.py']['id'])
                 self.assertEqual(v.sent[0], 200 if here else 403)
         finally: ba.SHELF = was
+
+
+class AppStore(unittest.TestCase):
+    """The rules of the store, with a pretend library: no app is really installed."""
+    class Library:
+        def __init__(self): self.there, self.did, self.count, self.room, self.extra, self.gone, self.gate, self.fail = {'thonny': '1'}, [], 0, 50e9, ['libone'], None, None, ''
+        def versions(self, packages): return {p: (self.there.get(p), '2') for p in packages}
+        def changed(self): return self.count
+        def age(self): return 0
+        def free(self): return self.room
+        def plan(self, what, packages):
+            new = [p for p in packages + self.extra if p not in self.there] if what == 'install' else []
+            return {'ok': True, 'why': '', 'new': new, 'gone': self.gone if self.gone is not None else [] if what == 'install' else [p for p in list(packages) + (['libone', 'libother'] if what == 'autoremove' else []) if p in self.there], 'get': 1000000, 'space': 3000000}
+        def run(self, args, tell):
+            self.did.append(args)
+            if self.gate: self.gate.wait(5)
+            if self.fail: return False, self.fail
+            names = [a for a in args[1:] if a[0] != '-']
+            if args[0] == 'remove':
+                for n in names: self.there.pop(n, None)
+            elif '--download-only' not in args: self.there.update({n: '2' for n in names + self.extra})
+            self.count += 1
+            return True, ''
+        def refresh(self, tell): return True, ''
+        def stop(self): self.gate.set()
+        def repair(self): pass
+        def tidy(self): pass
+
+    def setUp(self):
+        self.t = tempfile.TemporaryDirectory()
+        self.lib = self.Library()
+        self.store = store.Store(self.lib, self.t.name)
+        self.key = self.ask('pin', pin='1234')['key']
+
+    def tearDown(self): self.t.cleanup()
+
+    def ask(self, op, i=None, **q): return self.store.answer({'op': op, 'id': i, **q})
+
+    def app(self, i): return next(a for a in self.ask('state')['apps'] if a['id'] == i)
+
+    def done(self, i):
+        for _ in range(500):
+            a = self.app(i)
+            if not a['busy']: return a
+            time.sleep(.01)
+        self.fail('It never finished.')
+
+    def test_nothing_changes_without_the_pin(self):
+        for key in (None, '', 'x', 5): self.assertTrue(self.ask('install', 'kodi', key=key).get('locked'))
+        for _ in range(store.TRIES): self.assertIn('error', self.ask('pin', pin='0000'))
+        self.assertIn('Too many', self.ask('pin', pin='1234')['error'])
+        self.assertEqual(self.lib.did, [])
+        self.store.used -= store.OPEN_S + 1
+        self.assertTrue(self.ask('install', 'kodi', key=self.key).get('locked'))
+
+    def test_the_pin_is_not_kept_as_it_is(self):
+        with open(os.path.join(self.t.name, 'pin')) as f: self.assertNotIn('1234', json.load(f))
+        self.assertEqual(os.stat(os.path.join(self.t.name, 'pin')).st_mode & 0o777, 0o600)
+        self.assertEqual([self.ask('pin', pin=p).get('key') for p in ('12', '12345', 'abcd', None, 1234)], [None] * 5)
+
+    def test_only_apps_from_the_list(self):
+        for bad in ('bash', '../kodi', '-o', 'kodi; reboot', '', None): self.assertIn('error', self.ask('install', bad, key=self.key))
+        self.assertIn('error', self.ask('run', 'kodi', key=self.key))
+        self.assertEqual(self.lib.did, [])
+
+    def test_from_adding_to_removing(self):
+        self.lib.there['libother'] = '1'                  # was here before, so it is not ours to remove
+        self.assertFalse(self.app('kodi')['in'])
+        self.assertEqual(self.ask('install', 'kodi', key=self.key), {'ok': True})
+        a = self.done('kodi')
+        self.assertTrue(a['in'] and a['last']['ok'], a)
+        self.assertTrue(all('--no-remove' in d for d in self.lib.did))
+        self.ask('remove', 'kodi', key=self.key)
+        self.assertFalse(self.done('kodi')['in'])
+        self.assertEqual(self.lib.did[-1], ['remove', 'kodi', 'libone'])
+        self.assertEqual(self.lib.there, {'thonny': '1', 'libother': '1'})
+
+    def test_it_leaves_other_software_alone(self):
+        self.lib.gone = ['something-else']
+        self.assertIn('other software', self.ask('look', 'kodi')['no'])
+        self.assertIn('needs it', self.ask('look', 'thonny')['stays'])
+        for what, i in (('install', 'kodi'), ('remove', 'thonny')):
+            self.ask(what, i, key=self.key)
+            self.assertFalse(self.done(i)['last']['ok'])
+        self.assertEqual(self.lib.did, [])
+
+    def test_a_full_card_stops_it_first(self):
+        self.lib.room = store.SPARE
+        self.ask('install', 'kodi', key=self.key)
+        self.assertIn('room', self.done('kodi')['last']['say'])
+        self.assertEqual(self.lib.did, [])
+
+    def test_one_after_the_other_and_cancelling(self):
+        self.lib.gate = threading.Event()
+        for i in ('kodi', 'gimp', 'cards'): self.ask('install', i, key=self.key)
+        for _ in range(200):
+            if self.lib.did: break
+            time.sleep(.01)
+        self.assertEqual([self.app(i)['busy'] for i in ('kodi', 'gimp', 'cards')], ['now', 'wait', 'wait'])
+        self.ask('cancel', 'gimp', key=self.key)
+        self.lib.fail = 'stopped'
+        self.assertEqual(self.ask('cancel', 'kodi', key=self.key), {'ok': True})
+        self.assertIsNone(self.done('kodi')['last'])
+        self.done('cards')
+        self.assertFalse(any('gimp' in d for d in self.lib.did))
+
+    def test_updates_are_offered_and_done(self):
+        self.assertTrue(self.app('thonny')['new'])
+        self.ask('update', 'thonny', key=self.key)
+        a = self.done('thonny')
+        self.assertEqual((a['new'], a['last']['say']), (False, 'Thonny is up to date.'))
+
+    def test_the_list_is_sound(self):
+        self.assertEqual(len({a['id'] for a in store.APPS}), len(store.APPS))
+        for a in store.APPS:
+            self.assertRegex(a['id'], r'^[a-z]+$')
+            for p in a['packages']: self.assertRegex(p, r'^[a-z0-9][a-z0-9+.-]+$')
+
+    def test_another_device_cannot_use_it(self):
+        class Visitor(ba.Web):
+            def __init__(self, ip): self.client_address, self.sent = (ip, 1), None
+            def send(self, body, ct='', code=200, cache=''): self.sent = (code, body)
+        before, ba.APPSTORE = ba.APPSTORE, os.path.join(self.t.name, 's')
+        s = store.serve(self.store, ba.APPSTORE)
+        threading.Thread(target=s.serve_forever, daemon=True).start()
+        try:
+            for ip, code in (('192.168.1.9', 403), ('127.0.0.1', 200)):
+                v = Visitor(ip)
+                v.ask_store({'op': 'state'})
+                self.assertEqual(v.sent[0], code)
+        finally:
+            ba.APPSTORE = before
+            s.shutdown()
+            s.server_close()
+
+    def test_reasons_are_plain(self):
+        self.assertIn('internet', store.why("E: Failed to fetch Temporary failure resolving 'deb.debian.org'"))
+        self.assertIn('room', store.why('E: You don\'t have enough free space in /var/cache'))
+        self.assertIn('busy', store.why('E: Could not get lock /var/lib/dpkg/lock-frontend'))
 
 
 class Checkups(unittest.TestCase):

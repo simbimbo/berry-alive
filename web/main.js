@@ -3,6 +3,7 @@ import { $, C, LAYERS, clamp, clock, day, get, morph, post } from './lib.js';
 import * as Sc from './scene.js';
 import { D, col, paint, wire } from './chart.js';
 import { openTerm, openDesktop, closeTerm, isOpen, onMove } from './term.js';
+import { storeTap } from './store.js';
 import { page, exists, onData, toggleSrc, drop, more, checkup, bluetooth, launch, switchTile } from './pages.js';
 
 const { V, N } = Sc, stack = [];
@@ -23,7 +24,7 @@ const nodeOf = id => {
 const fit = () => { V.bot = $('#layers').offsetHeight ? 96 : 46; V.top = $('#switches').offsetHeight ? 118 : 44; };                    // leave room for the row of flow buttons when it is there
 function show(how) {
   const id = stack.at(-1), open = !!id, n = id && nodeOf(id);
-  const wide = /^(apps$|start:)/.test(id || ''); document.body.classList.toggle('open', open); document.body.classList.toggle('wide', wide); $('#insp').hidden = !open; fit();
+  const wide = /^(apps$|store$|start:|get:)/.test(id || ''); document.body.classList.toggle('open', open); document.body.classList.toggle('wide', wide); $('#insp').hidden = !open; fit();
   const box = $(isOpen() ? '#term' : '#insp').getBoundingClientRect(), narrow = innerWidth <= 600;
   V.right = isOpen() ? innerWidth > 1000 ? box.width : 0 : open && !narrow && !wide ? box.width : 0; V.low = open && narrow ? box.height : 0;
   V.sel = n && !['pi', 'berry'].includes(n) ? n : null; V.bead = id?.startsWith('app:') ? id.slice(4) : null;
@@ -63,7 +64,7 @@ function apply() {
 let queued = 0;
 function render() { if (!stack.length || !V.S) return; const p = page(stack.at(-1), V.S); $('#ititle').textContent = p.t; morph($('#ibody'), p.h); $('#back').hidden = stack.length < 2; $('#ibody').querySelectorAll('canvas[data-chart]').forEach(paint); }
 onData(() => { if (!queued) { queued = 1; requestAnimationFrame(() => { queued = 0; render(); }); } });
-$('#ibody').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const d = b.dataset; if (d.go) go(d.go); else if (d.sw) flick(b); else if (d.bt) bluetooth(d.bt); else if (d.app) launch(d.app, b); else if (d.more) more(d.more); else if (d.check) { if (d.check === 'start') seek(null); checkup(d.check); } else if (d.src) { toggleSrc(d.src); render(); } else if (d.span) { D.span = d.span; render(); } else if (d.pin) { V.pin = +d.pin; render(); } });
+$('#ibody').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const d = b.dataset; if (d.go) go(d.go); else if (d.sw) flick(b); else if (d.bt) bluetooth(d.bt); else if (d.app) launch(d.app, b); else if (d.store) storeTap(d.store); else if (d.more) more(d.more); else if (d.check) { if (d.check === 'start') seek(null); checkup(d.check); } else if (d.src) { toggleSrc(d.src); render(); } else if (d.span) { D.span = d.span; render(); } else if (d.pin) { V.pin = +d.pin; render(); } });
 $('#back').onclick = () => { back(); };
 $('#close').onclick = () => { close(); };
 $('#home').onclick = () => { closeTerm(); V.layer = null; layerBar(); if (stack.length) close(); else Sc.fly(Sc.homeCam()); };

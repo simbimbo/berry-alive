@@ -50,6 +50,22 @@ sudo ./install.sh --screen
 
 It needs a Pi with a screen and a desktop. There is no code: anyone who can touch the screen can start programs as you. Other devices can only open the web pages. An example game, Berry pop, is included.
 
+## Add apps from the store
+
+New to the Pi and want something to do with it? Tap **Apps**, then **Get more apps** on the Pi's own screen. Pick one, see how big it is, and press Install. When it is ready there is an Open button, and later Update and Remove.
+
+It is **off** until you turn it on at the Pi. This also turns on `--screen`:
+
+```sh
+sudo ./install.sh --store
+```
+
+- The list is short on purpose: 17 free apps, from Scratch and Tux Paint to LibreOffice and Kodi. The store can add nothing else. The list is in `server/store.py`.
+- Everything comes from the software library your Pi already uses (`apt`), so the apps get the same security updates.
+- The first time, you choose a PIN of four digits. It is needed to add, update or remove something. After five wrong tries it waits. Forgot it? `sudo ./install.sh --store --new-pin`, plus any other options you use.
+- It never removes other software to make an app fit, stops before the memory card gets full, and takes away only what it added itself. What you made with an app stays.
+- Other devices cannot use it.
+
 ## Use the terminal
 
 A real terminal on the touchscreen or in the browser, made for people who don't live in one. Tap a ready-made command such as **Free space** or **Busiest programs**, and see the real command behind it. Commands that change something are typed for you, and nothing runs until you press Enter. It has its own on-screen keyboard, and keys for Esc, Tab, Ctrl and Stop.
@@ -95,6 +111,8 @@ Two things are only on the Pi's own screen unless you say otherwise. For the ter
 | `--folders` | Also measures private folders, so you can see what is filling the disk |
 | `--allow 100.64.0.0/10` | Also answers another network, such as a VPN |
 | `--screen` | On the Pi's own screen: start apps and downloads, open the real terminal app, and pair a Bluetooth keyboard or mouse. No code |
+| `--store` | The same, and an app store with a fixed list, behind a PIN |
+| `--new-pin` | With `--store`: forgets the PIN, so a new one can be chosen |
 | `--terminal` | Turns on the terminal, on the Pi's own screen. Add `network` for other devices too |
 | `--new-code` | With `--terminal`: replaces the code |
 | `--look-only` | Leaves out the check-up, the terminal, the switches and Apps, so visitors can start nothing |
@@ -154,6 +172,7 @@ Demo mode shows made-up readings, so you can work on the page without a Pi. The 
 | `server/workout.py` | The hard work one core does during a check-up |
 | `server/pins.py` | Live pins, and the `berry-pin` command |
 | `server/launch.py`, `server/windows.py` | Finds and explains what can be started, and places its windows |
+| `server/store.py` | The app store: the list of apps, the PIN, and installing them |
 | `examples/` | Small programs to start and to change |
 | `server/desktop.py`, `server/bluetooth.py` | For hands on the Pi's own screen: the real terminal app, and pairing a keyboard or mouse |
 | `server/terminal.py` | The terminal: the code and the shell |

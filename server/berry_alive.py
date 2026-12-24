@@ -34,6 +34,7 @@ from urllib.parse import parse_qs, urlparse
 import checkup
 import launch
 import pins as live_pins
+import store
 import terminal
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -45,6 +46,7 @@ DU_FILE = os.environ.get('BERRY_DU', '')                  # folder sizes measure
 LOOK_ONLY = os.environ.get('BERRY_LOOK_ONLY', '') not in ('', '0')          # leaves out everything a visitor can start
 TERMINAL = os.environ.get('BERRY_TERMINAL') or '/run/berry-alive-terminal/socket'      # where the terminal listens, if its owner turned it on
 DESKTOP = os.environ.get('BERRY_DESKTOP') or '/run/berry-alive-desktop/socket'       # the helper for hands on the Pi's own screen (desktop.py)
+APPSTORE = os.environ.get('BERRY_STORE') or '/run/berry-alive-store/socket'          # the app store, if the owner turned it on (store.py)
 VERSION = '0.2.0'
 
 HZ, PAGE = os.sysconf('SC_CLK_TCK'), os.sysconf('SC_PAGE_SIZE')
@@ -880,11 +882,11 @@ class Web(BaseHTTPRequestHandler):
         return r if raw else self.send(r, code=409 if 'error' in r else 200)
 
     @staticmethod
-    def pass_on(q):
+    def pass_on(q, to=None, wait=8):
         try:
             with socket.socket(socket.AF_UNIX) as s:
-                s.settimeout(8)
-                s.connect(DESKTOP)
+                s.settimeout(wait)
+                s.connect(to or DESKTOP)
                 s.sendall(json.dumps(q).encode() + b'\n')
                 return json.loads(s.makefile('rb').readline(400_000))
         except (OSError, ValueError): return {'error': 'This is not available right now.'}
@@ -894,13 +896,21 @@ class Web(BaseHTTPRequestHandler):
         here = self.on_the_pi() and (SHELF or os.path.exists(DESKTOP))
         what, _, i = path[10:].partition('/')
         if not what:
-            r = {'sites': [x for x in ([{'port': 8123, 'name': 'Home control', 'inside': False}] if SHELF else sites()) if here or not x['inside']], 'here': bool(here)}
+            r = {'sites': [x for x in ([{'port': 8123, 'name': 'Home control', 'inside': False}] if SHELF else sites()) if here or not x['inside']], 'here': bool(here), 'store': self.on_the_pi() and os.path.exists(APPSTORE)}
             return self.send({**r, **(self.ask_desktop('shelf', raw=True, what='list') if here else {})})
         if what not in ('look', 'icon') or not re.fullmatch(r'[0-9a-f]{12}', i): return self.send({'error': 'Nothing here.'}, code=404)
         if what == 'look': return self.ask_desktop('shelf', i, what='look')
         if not here: return self.send({'error': 'Nothing here.'}, code=404)
         r = self.ask_desktop('shelf', i, raw=True, what='icon')
         return self.send(base64.b64decode(r['data']), r['type'], cache='max-age=3600') if 'data' in r else self.send(r, code=404)
+
+    def ask_store(self, q):
+        """Adding and removing apps, only from the Pi's own screen. The PIN and the list of apps are checked in store.py, not here."""
+        if not self.on_the_pi(): return self.send({'error': "Apps are added and removed on the Pi's own screen."}, code=403)
+        if not os.path.exists(APPSTORE): return self.send({'error': 'The app store is off.'}, code=404)
+        r = self.pass_on(q, APPSTORE, 60)                 # working out the size of a big app takes a while on a small Pi
+        if q['op'] == 'state' and 'error' not in r: r['opens'] = bool(SHELF or os.path.exists(DESKTOP))
+        self.send(r, code=409 if 'error' in r else 200)
 
     def ask_terminal(self, op, body=None):
         """Passes one message to the terminal program and its answer back. The code is checked there, not here."""
@@ -948,6 +958,12 @@ class Web(BaseHTTPRequestHandler):
             m = re.fullmatch(r'/api/apps/(start|stop|show|read|run|part|web)/([\w]{1,20})(?:/([0-9a-f]{12}))?', self.path)
             if not m or m[1] == 'web' and int(m[2] if m[2].isdigit() else -1) not in [x['port'] for x in sites()]: return self.send({'error': 'Bad request.'}, code=400)
             return self.ask_desktop('shelf', m[2], what=m[1], stamp=m[3])
+        if self.path.startswith('/api/store/') and not LOOK_ONLY:
+            n = self.headers.get('Content-Length') or ''
+            try: body = json.loads(self.rfile.read(int(n))) if n.isdigit() and int(n) < 300 else None
+            except (ValueError, OSError): body = None
+            if not isinstance(body, dict) or self.path[11:] not in ('pin', 'install', 'update', 'remove', 'cancel', 'check'): return self.send({'error': 'Bad request.'}, code=400)
+            return self.ask_store({k: body.get(k) for k in ('id', 'pin', 'key')} | {'op': self.path[11:]})
         if self.path == '/api/switch' and PINS:
             n = self.headers.get('Content-Length') or ''
             try: body = json.loads(self.rfile.read(int(n))) if n.isdigit() and int(n) < 200 else None
@@ -975,6 +991,8 @@ class Web(BaseHTTPRequestHandler):
             return self.send({'cols': METRICS, 'rows': H.rows(now - h * 3600, now, h * 3600 / 1000)})
         if path == '/api/events': return self.send(list(EVENTS)[-250:])
         if (path == '/api/apps' or path.startswith('/api/apps/')) and not LOOK_ONLY: return self.apps(path)
+        if path == '/api/store' and not LOOK_ONLY: return self.ask_store({'op': 'state'})
+        if path.startswith('/api/store/look/') and not LOOK_ONLY: return self.ask_store({'op': 'look', 'id': path[16:]})
         if path == '/api/bluetooth' and not LOOK_ONLY: return self.ask_desktop('state')
         if path == '/api/terminal': return self.send({'error': 'This Pi is set to look only.'}) if LOOK_ONLY else self.send({'desktop': True}) if self.on_the_pi() and not SHELF and os.path.exists(DESKTOP) else self.ask_terminal('hello')
         if path == '/api/checkups': return self.send(CHECK.past if CHECK else [])
@@ -1017,7 +1035,7 @@ class Server(ThreadingHTTPServer):
 
 
 def main():
-    global H, CHECK, PINS, TERMINAL, SHELF
+    global H, CHECK, PINS, TERMINAL, SHELF, APPSTORE
     demo = None
     if '--demo' in sys.argv:
         import demo as demo_module
@@ -1028,6 +1046,8 @@ def main():
         if not LOOK_ONLY: CHECK = checkup.Checkup(sys.modules[__name__], demo, past=demo.past_checkups())
         if not LOOK_ONLY: PINS, SHELF = demo.switches(), demo.shelf()
         TERMINAL = os.path.join(tempfile.mkdtemp(), 'socket')
+        APPSTORE = TERMINAL + '-store'
+        threading.Thread(target=store.serve(demo.store(), APPSTORE).serve_forever, daemon=True).start()
         pretend = terminal.Terminal('00:' + terminal.fingerprint('12345678', b'\0'), True, [sys.executable, '-B', os.path.join(ROOT, 'server', 'demo_shell.py')])
         threading.Thread(target=terminal.serve(pretend, TERMINAL).serve_forever, daemon=True).start()
         threading.Thread(target=fast, args=(demo.read, False), daemon=True).start()

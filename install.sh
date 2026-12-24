@@ -2,7 +2,7 @@
 # Installs Berry Alive as a background service. Run it again to update or to change an option.
 set -eu
 
-PORT=3141 FOLDERS= ALLOW= LOOK= TERMINAL= SCREEN= NEWCODE= ACTION=install
+PORT=3141 FOLDERS= ALLOW= LOOK= TERMINAL= SCREEN= STORE= NEWCODE= NEWPIN= ACTION=install
 APP=/opt/berry-alive UNITS=/etc/systemd/system CODE=/etc/berry-alive-terminal
 
 usage() {
@@ -16,6 +16,9 @@ Usage: sudo ./install.sh [options]
   --screen       for a Pi with its own screen: start apps and downloads, open the terminal app and pair a
                  Bluetooth keyboard or mouse, all by touch. There is no code, so anyone who can touch the
                  screen can use your account. Other devices cannot.
+  --store        --screen, and an app store: add and remove apps from a fixed list on the Pi's own screen.
+                 The first time, you choose a PIN there.
+  --new-pin      with --store: forget the PIN, so a new one can be chosen
   --terminal     turn on the terminal, on the Pi's own screen. It asks for a code, shown once.
                  Whoever has the code can do everything your account can, sudo included.
   --terminal network   the same, and also for other devices on your network.
@@ -40,6 +43,8 @@ while [ $# -gt 0 ]; do
     --look-only) LOOK=1 ;;
     --terminal) TERMINAL=screen; if [ "${2:-}" = network ]; then TERMINAL=network; shift; fi ;;
     --screen) SCREEN=1 ;;
+    --store) STORE=1; SCREEN=1 ;;
+    --new-pin) NEWPIN=1 ;;
     --new-code) NEWCODE=1 ;;
     --uninstall) ACTION=uninstall ;;
     -h|--help) usage; exit 0 ;;
@@ -52,12 +57,12 @@ done
 command -v systemctl >/dev/null || fail "This installer needs systemd. You can still run: python3 server/berry_alive.py"
 
 if [ $ACTION = uninstall ]; then
-  systemctl disable --now berry-alive.service berry-alive-terminal.service berry-alive-screen.service berry-alive-folders.timer 2>/dev/null || true
-  rm -f $UNITS/berry-alive.service $UNITS/berry-alive-terminal.service $UNITS/berry-alive-screen.service $UNITS/berry-alive-folders.service $UNITS/berry-alive-folders.timer /etc/default/berry-alive
-  rm -rf $APP /run/berry-alive-folders /run/berry-alive-terminal /run/berry-alive-desktop $CODE /etc/berry-alive-pins
+  systemctl disable --now berry-alive.service berry-alive-terminal.service berry-alive-screen.service berry-alive-store.service berry-alive-folders.timer 2>/dev/null || true
+  rm -f $UNITS/berry-alive.service $UNITS/berry-alive-terminal.service $UNITS/berry-alive-screen.service $UNITS/berry-alive-store.service $UNITS/berry-alive-folders.service $UNITS/berry-alive-folders.timer /etc/default/berry-alive
+  rm -rf $APP /run/berry-alive-folders /run/berry-alive-terminal /run/berry-alive-desktop /run/berry-alive-store /var/lib/berry-alive-store /var/cache/berry-alive-store $CODE /etc/berry-alive-pins
   [ ! -L /usr/local/bin/berry-pin ] || rm -f /usr/local/bin/berry-pin
   systemctl daemon-reload
-  echo "Berry Alive is removed."
+  echo "Berry Alive is removed. Apps you added with its store are still there."
   [ ! -d /var/lib/private/berry-alive ] || echo "Its recordings are still in /var/lib/private/berry-alive. Delete that folder if you don't want them."
   exit 0
 fi
@@ -69,8 +74,8 @@ python3 -c 'import sys; sys.exit(sys.version_info < (3, 9))' 2>/dev/null || fail
 
 OWNER=${SUDO_USER:-}
 if [ -n "$TERMINAL$SCREEN" ]; then
-  [ -z "$LOOK" ] || fail "--look-only cannot be combined with --terminal or --screen."
-  [ -n "$OWNER" ] && [ "$OWNER" != root ] || fail "For --terminal and --screen, run this with sudo from your own account. Programs start as that account."
+  [ -z "$LOOK" ] || fail "--look-only cannot be combined with --terminal, --screen or --store."
+  [ -n "$OWNER" ] && [ "$OWNER" != root ] || fail "For --terminal, --screen and --store, run this with sudo from your own account. Programs start as that account."
 fi
 
 cd "$(dirname "$0")"
@@ -152,9 +157,21 @@ elif [ -e $UNITS/berry-alive-screen.service ]; then
   rm -f $UNITS/berry-alive-screen.service
 fi
 
+if [ -n "$STORE" ]; then
+  command -v apt-get >/dev/null || fail "The app store needs apt, which this system does not have. Everything else is installed."
+  cp install/berry-alive-store.service $UNITS/
+  [ -z "$NEWPIN" ] || python3 -B $APP/server/store.py --forget-pin
+  echo "The app store is on. On the Pi's own screen: Apps, then Get more apps."
+elif [ -e $UNITS/berry-alive-store.service ]; then
+  echo "The app store is now off. To keep it, add --store. Apps you added stay."
+  systemctl disable --quiet berry-alive-store.service 2>/dev/null || true
+  rm -f $UNITS/berry-alive-store.service
+fi
+
 systemctl daemon-reload
 [ -z "$TERMINAL" ] || systemctl enable --quiet berry-alive-terminal.service
 [ -z "$SCREEN" ] || systemctl enable --quiet berry-alive-screen.service
+[ -z "$STORE" ] || systemctl enable --quiet berry-alive-store.service
 # Last on purpose, and in one go: if you run this inside one of these terminals, it ends here. Without a unit file, this only stops them.
-systemctl --no-block stop $([ -n "$TERMINAL" ] || echo berry-alive-terminal.service) $([ -n "$SCREEN" ] || echo berry-alive-screen.service) 2>/dev/null || true
-[ -z "$TERMINAL$SCREEN" ] || systemctl --no-block restart ${TERMINAL:+berry-alive-terminal.service} ${SCREEN:+berry-alive-screen.service}
+systemctl --no-block stop $([ -n "$TERMINAL" ] || echo berry-alive-terminal.service) $([ -n "$SCREEN" ] || echo berry-alive-screen.service) $([ -n "$STORE" ] || echo berry-alive-store.service) 2>/dev/null || true
+[ -z "$TERMINAL$SCREEN" ] || systemctl --no-block restart ${TERMINAL:+berry-alive-terminal.service} ${SCREEN:+berry-alive-screen.service} ${STORE:+berry-alive-store.service}

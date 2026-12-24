@@ -1,0 +1,19 @@
+# Optional (install.sh --store). Adds, updates and removes the apps in the list in store.py, after a PIN, and nothing else.
+# Installing software needs full rights, so this one runs as root. It listens only on a socket file on this Pi.
+[Unit]
+Description=Berry Alive app store
+Documentation=file:/opt/berry-alive/README.md
+
+[Service]
+ExecStart=/usr/bin/python3 -B /opt/berry-alive/server/store.py
+RuntimeDirectory=berry-alive-store
+StateDirectory=berry-alive-store
+StateDirectoryMode=0700
+CacheDirectory=berry-alive-store
+# An installation that is under way is finished, not cut off, when this stops
+KillMode=process
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
