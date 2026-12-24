@@ -1,0 +1,21 @@
+# Optional (install.sh --screen). Opens apps, downloads and the terminal on the Pi's own screen, and pairs a keyboard or mouse.
+# It waits until its owner's desktop is there, and shows nothing until someone taps. It runs as the owner, because that is
+# whose programs it starts, so it is not locked down like the others.
+[Unit]
+Description=Berry Alive on this Pi's own screen
+Documentation=file:/opt/berry-alive/README.md
+After=systemd-user-sessions.service
+StartLimitIntervalSec=0
+
+[Service]
+User=@OWNER@
+WorkingDirectory=~
+Environment=XDG_RUNTIME_DIR=/run/user/@UID@
+EnvironmentFile=-/etc/default/locale
+ExecStart=/usr/bin/python3 -B /opt/berry-alive/server/desktop.py
+RuntimeDirectory=berry-alive-desktop
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

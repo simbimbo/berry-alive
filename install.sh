@@ -2,7 +2,7 @@
 # Installs Berry Alive as a background service. Run it again to update or to change an option.
 set -eu
 
-PORT=3141 FOLDERS= ALLOW= LOOK= TERMINAL= NEWCODE= ACTION=install
+PORT=3141 FOLDERS= ALLOW= LOOK= TERMINAL= SCREEN= NEWCODE= ACTION=install
 APP=/opt/berry-alive UNITS=/etc/systemd/system CODE=/etc/berry-alive-terminal
 
 usage() {
@@ -13,6 +13,9 @@ Usage: sudo ./install.sh [options]
   --folders      also measure private folders, so you can see what fills the disk.
                  Their names become visible to everyone on your network.
   --allow NET    also answer this network, for example a VPN: --allow 100.64.0.0/10
+  --screen       for a Pi with its own screen: start apps and downloads, open the terminal app and pair a
+                 Bluetooth keyboard or mouse, all by touch. There is no code, so anyone who can touch the
+                 screen can use your account. Other devices cannot.
   --terminal     turn on the terminal, on the Pi's own screen. It asks for a code, shown once.
                  Whoever has the code can do everything your account can, sudo included.
   --terminal network   the same, and also for other devices on your network.
@@ -36,6 +39,7 @@ while [ $# -gt 0 ]; do
     --folders) FOLDERS=1 ;;
     --look-only) LOOK=1 ;;
     --terminal) TERMINAL=screen; if [ "${2:-}" = network ]; then TERMINAL=network; shift; fi ;;
+    --screen) SCREEN=1 ;;
     --new-code) NEWCODE=1 ;;
     --uninstall) ACTION=uninstall ;;
     -h|--help) usage; exit 0 ;;
@@ -48,9 +52,9 @@ done
 command -v systemctl >/dev/null || fail "This installer needs systemd. You can still run: python3 server/berry_alive.py"
 
 if [ $ACTION = uninstall ]; then
-  systemctl disable --now berry-alive.service berry-alive-terminal.service berry-alive-folders.timer 2>/dev/null || true
-  rm -f $UNITS/berry-alive.service $UNITS/berry-alive-terminal.service $UNITS/berry-alive-folders.service $UNITS/berry-alive-folders.timer /etc/default/berry-alive
-  rm -rf $APP /run/berry-alive-folders $CODE /etc/berry-alive-pins
+  systemctl disable --now berry-alive.service berry-alive-terminal.service berry-alive-screen.service berry-alive-folders.timer 2>/dev/null || true
+  rm -f $UNITS/berry-alive.service $UNITS/berry-alive-terminal.service $UNITS/berry-alive-screen.service $UNITS/berry-alive-folders.service $UNITS/berry-alive-folders.timer /etc/default/berry-alive
+  rm -rf $APP /run/berry-alive-folders /run/berry-alive-terminal /run/berry-alive-desktop $CODE /etc/berry-alive-pins
   [ ! -L /usr/local/bin/berry-pin ] || rm -f /usr/local/bin/berry-pin
   systemctl daemon-reload
   echo "Berry Alive is removed."
@@ -64,9 +68,9 @@ python3 -c 'import sys; sys.exit(sys.version_info < (3, 9))' 2>/dev/null || fail
 [ -z "$ALLOW" ] || python3 -c 'import ipaddress, sys; ipaddress.ip_network(sys.argv[1])' "$ALLOW" 2>/dev/null || fail "$ALLOW is not a network. Example: 100.64.0.0/10"
 
 OWNER=${SUDO_USER:-}
-if [ -n "$TERMINAL" ]; then
-  [ -z "$LOOK" ] || fail "Choose either --terminal or --look-only."
-  [ -n "$OWNER" ] && [ "$OWNER" != root ] || fail "For the terminal, run this with sudo from your own account. The terminal opens as that account."
+if [ -n "$TERMINAL$SCREEN" ]; then
+  [ -z "$LOOK" ] || fail "--look-only cannot be combined with --terminal or --screen."
+  [ -n "$OWNER" ] && [ "$OWNER" != root ] || fail "For --terminal and --screen, run this with sudo from your own account. Programs start as that account."
 fi
 
 cd "$(dirname "$0")"
@@ -133,14 +137,24 @@ if [ -n "$TERMINAL" ]; then
   chmod 400 $CODE
   ARG=; [ $TERMINAL = screen ] || ARG=--network
   sed -e "s|@OWNER@|$OWNER|" -e "s|@ARG@|$ARG|" install/berry-alive-terminal.service > $UNITS/berry-alive-terminal.service
-  systemctl daemon-reload
-  systemctl enable --quiet berry-alive-terminal.service
-  # Last on purpose: if you run this inside that terminal, it ends here.
-  systemctl restart berry-alive-terminal.service
 elif [ -e $UNITS/berry-alive-terminal.service ]; then
   echo "The terminal is now off."
   systemctl disable --quiet berry-alive-terminal.service 2>/dev/null || true
   rm -f $UNITS/berry-alive-terminal.service $CODE
-  systemctl daemon-reload
-  systemctl stop berry-alive-terminal.service 2>/dev/null || true
 fi
+
+if [ -n "$SCREEN" ]; then
+  sed -e "s|@OWNER@|$OWNER|" -e "s|@UID@|$(id -u "$OWNER")|" install/berry-alive-screen.service > $UNITS/berry-alive-screen.service
+  echo "On the Pi's own screen you can now also start apps, open the terminal and pair a keyboard or mouse."
+elif [ -e $UNITS/berry-alive-screen.service ]; then
+  echo "Starting things on the Pi's own screen is now off. To keep it, add --screen."
+  systemctl disable --quiet berry-alive-screen.service 2>/dev/null || true
+  rm -f $UNITS/berry-alive-screen.service
+fi
+
+systemctl daemon-reload
+[ -z "$TERMINAL" ] || systemctl enable --quiet berry-alive-terminal.service
+[ -z "$SCREEN" ] || systemctl enable --quiet berry-alive-screen.service
+# Last on purpose, and in one go: if you run this inside one of these terminals, it ends here. Without a unit file, this only stops them.
+systemctl --no-block stop $([ -n "$TERMINAL" ] || echo berry-alive-terminal.service) $([ -n "$SCREEN" ] || echo berry-alive-screen.service) 2>/dev/null || true
+[ -z "$TERMINAL$SCREEN" ] || systemctl --no-block restart ${TERMINAL:+berry-alive-terminal.service} ${SCREEN:+berry-alive-screen.service}

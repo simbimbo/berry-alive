@@ -42,7 +42,13 @@ Downloaded something and not sure how to start it? Tap **Apps** on the Pi's own 
 
 Looking at a download only reads it. Nothing in it runs until you press Run on its own page, and if the file changes in between, you are asked to look again. Berry Alive cannot tell whether a program is safe, so only run what you trust. Programs start as you, with the same rights as if you had started them yourself.
 
-Starting things needs the small helper described under the terminal, which the installer does not set up yet. An example game, Berry pop, is included.
+This is **off** until you turn it on at the Pi:
+
+```sh
+sudo ./install.sh --screen
+```
+
+It needs a Pi with a screen and a desktop. There is no code: anyone who can touch the screen can start programs as you. Other devices can only open the web pages. An example game, Berry pop, is included.
 
 ## Use the terminal
 
@@ -55,7 +61,7 @@ sudo ./install.sh --terminal            # on the Pi's own screen
 sudo ./install.sh --terminal network    # also from other devices
 ```
 
-If the Pi's own screen runs a desktop, a small helper can open the Pi's real terminal app there instead, with a keyboard for fingers under it and an X to close it. The same helper lets you pair a Bluetooth keyboard or mouse by touch. Neither works from other devices, and anyone who can touch the screen can use both, without a code. **This part is not ready yet:** the installer does not set it up, and pairing has not been tried with a real keyboard or mouse. To try it, give both programs the same `BERRY_DESKTOP` path and start `python3 server/desktop.py` in your desktop session.
+With `--screen`, the Terminal button on the Pi's own screen opens the Pi's real terminal app instead, with a keyboard for fingers under it and an X to close it. It asks for no code. The same option lets you pair a Bluetooth keyboard or mouse by touch.
 
 The installer shows a code once. Whoever has that code can do everything your account can, `sudo` included. It locks after ten minutes without typing. Your shell keeps running, and the code brings it back.
 
@@ -88,6 +94,7 @@ Two things are only on the Pi's own screen unless you say otherwise. For the ter
 | `--port 8000` | Uses another port |
 | `--folders` | Also measures private folders, so you can see what is filling the disk |
 | `--allow 100.64.0.0/10` | Also answers another network, such as a VPN |
+| `--screen` | On the Pi's own screen: start apps and downloads, open the real terminal app, and pair a Bluetooth keyboard or mouse. No code |
 | `--terminal` | Turns on the terminal, on the Pi's own screen. Add `network` for other devices too |
 | `--new-code` | With `--terminal`: replaces the code |
 | `--look-only` | Leaves out the check-up, the terminal, the switches and Apps, so visitors can start nothing |

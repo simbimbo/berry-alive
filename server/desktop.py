@@ -8,6 +8,7 @@ a visitor on the Pi itself. Nothing can be typed into the terminal through here.
 On an X11 desktop everything that is started shares the screen with a bar at the bottom that goes back to Berry Alive, and an X
 that closes it. On a Wayland desktop things are only started, and the desktop's own keyboard and window buttons are used.
 """
+import glob
 import json
 import os
 import queue
@@ -286,17 +287,49 @@ class Screen(Plain):
     def run(self): self.root.mainloop()
 
 
+def find_screen():
+    """Waits for the desktop of the person this runs as, when it was not started from inside one."""
+    env = os.environ
+    run = env.setdefault('XDG_RUNTIME_DIR', f'/run/user/{os.getuid()}')
+    if env.get('WAYLAND_DISPLAY') or env.get('DISPLAY'): return
+    while True:
+        wayland = [p for p in sorted(glob.glob(os.path.join(run, 'wayland-*'))) if not p.endswith('.lock')]
+        x11 = [':' + os.path.basename(p)[1:] for p in sorted(glob.glob('/tmp/.X11-unix/X*'))]
+        if wayland:
+            env['WAYLAND_DISPLAY'] = os.path.basename(wayland[0])
+            env.setdefault('XDG_SESSION_TYPE', 'wayland')
+        for name in x11:                                  # another person's screen does not let this in
+            env['DISPLAY'] = name
+            try:
+                windows.Windows()
+                break
+            except OSError: del env['DISPLAY']
+        if wayland or 'DISPLAY' in env:
+            if os.path.exists(os.path.join(run, 'bus')): env.setdefault('DBUS_SESSION_BUS_ADDRESS', f'unix:path={run}/bus')
+            return
+        time.sleep(3)
+
+
+def still_there():
+    env = os.environ
+    return os.path.exists(os.path.join(env['XDG_RUNTIME_DIR'], env['WAYLAND_DISPLAY']) if env.get('WAYLAND_DISPLAY') else '/tmp/.X11-unix/X' + env.get('DISPLAY', ':0').split(':')[-1].split('.')[0])
+
+
 def main():
     path = os.environ.get('BERRY_DESKTOP') or '/run/berry-alive-desktop/socket'
     if os.getuid() == 0: sys.exit('Run this from your own account, not as root.')
     if not app(): sys.exit('No terminal app was found.')
     for x in (signal.SIGTERM, signal.SIGINT): signal.signal(x, lambda *_: (os.path.exists(path) and os.unlink(path), os._exit(0)))
+    if os.path.exists(path): os.unlink(path)               # left by one that was cut off
+    find_screen()
     if os.environ.get('WAYLAND_DISPLAY') or not shutil.which('xdotool'):
         runner = Plain()
         serve(lambda: runner.start('terminal', 'Terminal', None, os.path.expanduser('~'), True), path, shelf=launch.Shelf(runner))
-        while True:
+        while still_there():
             time.sleep(1)
             runner.tidy()
+        os.unlink(path)
+        sys.exit('The desktop has closed.')
     screen = Screen()
     serve(screen.terminal, path, shelf=launch.Shelf(screen))
     screen.run()
