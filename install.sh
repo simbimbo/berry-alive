@@ -2,7 +2,7 @@
 # Installs Berry Alive as a background service. Run it again to update or to change an option.
 set -eu
 
-PORT=3141 FOLDERS= ALLOW= LOOK= TERMINAL= SCREEN= STORE= NEWCODE= NEWPIN= ACTION=install
+PORT=3141 FOLDERS= ALLOW= LOOK= TERMINAL= SCREEN= STORE= UPDATES= NEWCODE= NEWPIN= ACTION=install
 APP=/opt/berry-alive UNITS=/etc/systemd/system CODE=/etc/berry-alive-terminal RULES=/etc/polkit-1/rules.d/50-berry-alive.rules
 
 usage() {
@@ -19,6 +19,8 @@ Usage: sudo ./install.sh [options]
   --store        --screen, and an app store: add and remove apps from a fixed list on the Pi's own screen.
                  The first time, you choose a PIN there.
   --new-pin      with --store: forget the PIN, so a new one can be chosen
+  --updates      tell you on the Pi's own screen when there is a new version, and install it when you tap Update.
+                 Without this, you update by running the installer again.
   --terminal     turn on the terminal, on the Pi's own screen. It asks for a code, shown once.
                  Whoever has the code can do everything your account can, sudo included.
   --terminal network   the same, and also for other devices on your network.
@@ -44,6 +46,7 @@ while [ $# -gt 0 ]; do
     --terminal) TERMINAL=screen; if [ "${2:-}" = network ]; then TERMINAL=network; shift; fi ;;
     --screen) SCREEN=1 ;;
     --store) STORE=1; SCREEN=1 ;;
+    --updates) UPDATES=1 ;;
     --new-pin) NEWPIN=1 ;;
     --new-code) NEWCODE=1 ;;
     --uninstall) ACTION=uninstall ;;
@@ -57,9 +60,9 @@ done
 command -v systemctl >/dev/null || fail "This installer needs systemd. You can still run: python3 server/berry_alive.py"
 
 if [ $ACTION = uninstall ]; then
-  systemctl disable --now berry-alive.service berry-alive-terminal.service berry-alive-screen.service berry-alive-store.service berry-alive-folders.timer 2>/dev/null || true
-  rm -f $UNITS/berry-alive.service $UNITS/berry-alive-terminal.service $UNITS/berry-alive-screen.service $UNITS/berry-alive-store.service $UNITS/berry-alive-folders.service $UNITS/berry-alive-folders.timer /etc/default/berry-alive
-  rm -rf $APP /run/berry-alive-folders /run/berry-alive-terminal /run/berry-alive-desktop /run/berry-alive-store /var/lib/berry-alive-store /var/cache/berry-alive-store $CODE /etc/berry-alive-pins $RULES
+  systemctl disable --now berry-alive.service berry-alive-terminal.service berry-alive-screen.service berry-alive-store.service berry-alive-update.service berry-alive-folders.timer 2>/dev/null || true
+  rm -f $UNITS/berry-alive.service $UNITS/berry-alive-terminal.service $UNITS/berry-alive-screen.service $UNITS/berry-alive-store.service $UNITS/berry-alive-update.service $UNITS/berry-alive-folders.service $UNITS/berry-alive-folders.timer /etc/default/berry-alive /etc/berry-alive-options
+  rm -rf $APP /run/berry-alive-folders /run/berry-alive-terminal /run/berry-alive-desktop /run/berry-alive-store /var/lib/berry-alive-store /var/cache/berry-alive-store /run/berry-alive-update /var/lib/berry-alive-update $CODE /etc/berry-alive-pins $RULES
   [ ! -L /usr/local/bin/berry-pin ] || rm -f /usr/local/bin/berry-pin
   systemctl daemon-reload
   echo "Berry Alive is removed. Apps you added with its store are still there."
@@ -79,6 +82,9 @@ if [ -n "$TERMINAL$SCREEN" ]; then
 fi
 
 cd "$(dirname "$0")"
+[ -z "$UPDATES" ] || [ -z "$LOOK" ] || fail "--look-only cannot be combined with --updates."
+[ -z "$UPDATES" ] || [ -s server/update-key.pub ] || fail "This copy of Berry Alive cannot check updates yet, so --updates is not possible."
+[ -z "$UPDATES" ] || command -v ssh-keygen >/dev/null || fail "--updates needs ssh-keygen to check that an update is real: sudo apt install openssh-client"
 [ -f server/berry_alive.py ] || fail "Run this from the Berry Alive folder."
 [ "$(pwd -P)" != $APP ] || fail "Run this from your download, not from $APP."
 
@@ -88,11 +94,13 @@ python3 -c 'import socket, sys; s = socket.socket(); s.setsockopt(socket.SOL_SOC
 
 rm -rf $APP.new
 mkdir -p $APP.new
-cp -R server web examples store README.md LICENSE $APP.new/
+cp -R server web examples store install install.sh README.md LICENSE $APP.new/
 chown -R root:root $APP.new
 chmod -R u=rwX,go=rX $APP.new
-rm -rf $APP
+rm -rf $APP.old
+[ ! -d $APP ] || mv $APP $APP.old
 mv $APP.new $APP
+rm -rf $APP.old
 chmod 755 $APP/server/pins.py
 [ -e /usr/local/bin/berry-pin ] && [ ! -L /usr/local/bin/berry-pin ] || ln -sfn $APP/server/pins.py /usr/local/bin/berry-pin
 
@@ -174,10 +182,35 @@ elif [ -e $UNITS/berry-alive-store.service ]; then
   rm -f $UNITS/berry-alive-store.service
 fi
 
+if [ -n "$UPDATES" ]; then
+  cp install/berry-alive-update.service $UNITS/
+  echo "Berry Alive tells you on the Pi's own screen when there is a new version."
+elif [ -e $UNITS/berry-alive-update.service ]; then
+  echo "Updates by tapping are now off. To keep them, add --updates."
+  systemctl disable --quiet berry-alive-update.service 2>/dev/null || true
+  rm -f $UNITS/berry-alive-update.service
+fi
+
+# What was chosen, so that an update can keep it: the account, then one option per line
+{
+  echo "$OWNER"
+  [ "$PORT" = 3141 ] || printf '%s\n' --port "$PORT"
+  [ -z "$ALLOW" ] || printf '%s\n' --allow "$ALLOW"
+  [ -z "$FOLDERS" ] || echo --folders
+  [ -z "$LOOK" ] || echo --look-only
+  [ -z "$TERMINAL" ] || echo --terminal
+  [ "$TERMINAL" != network ] || echo network
+  [ -z "$SCREEN" ] || echo --screen
+  [ -z "$STORE" ] || echo --store
+  [ -z "$UPDATES" ] || echo --updates
+} > /etc/berry-alive-options
+chmod 644 /etc/berry-alive-options
+
 systemctl daemon-reload
 [ -z "$TERMINAL" ] || systemctl enable --quiet berry-alive-terminal.service
 [ -z "$SCREEN" ] || systemctl enable --quiet berry-alive-screen.service
 [ -z "$STORE" ] || systemctl enable --quiet berry-alive-store.service
+[ -z "$UPDATES" ] || systemctl enable --quiet berry-alive-update.service
 # Last on purpose, and in one go: if you run this inside one of these terminals, it ends here. Without a unit file, this only stops them.
-systemctl --no-block stop $([ -n "$TERMINAL" ] || echo berry-alive-terminal.service) $([ -n "$SCREEN" ] || echo berry-alive-screen.service) $([ -n "$STORE" ] || echo berry-alive-store.service) 2>/dev/null || true
-[ -z "$TERMINAL$SCREEN" ] || systemctl --no-block restart ${TERMINAL:+berry-alive-terminal.service} ${SCREEN:+berry-alive-screen.service} ${STORE:+berry-alive-store.service}
+systemctl --no-block stop $([ -n "$TERMINAL" ] || echo berry-alive-terminal.service) $([ -n "$SCREEN" ] || echo berry-alive-screen.service) $([ -n "$STORE" ] || echo berry-alive-store.service) $([ -n "$UPDATES" ] || echo berry-alive-update.service) 2>/dev/null || true
+[ -z "$TERMINAL$SCREEN$UPDATES" ] || systemctl --no-block restart ${TERMINAL:+berry-alive-terminal.service} ${SCREEN:+berry-alive-screen.service} ${STORE:+berry-alive-store.service} ${UPDATES:+berry-alive-update.service}

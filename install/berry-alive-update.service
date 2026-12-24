@@ -1,0 +1,16 @@
+# Optional (install.sh --updates). Looks for a newer Berry Alive once a day, and installs it when someone taps Update on the Pi's own screen.
+# It only accepts versions signed with Berry Alive's key (server/update-key.pub). The installer needs full rights, so this runs as root.
+[Unit]
+Description=Berry Alive updates
+Documentation=file:/opt/berry-alive/README.md
+
+[Service]
+ExecStart=/usr/bin/python3 -B /opt/berry-alive/server/update.py
+RuntimeDirectory=berry-alive-update
+StateDirectory=berry-alive-update
+StateDirectoryMode=0700
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

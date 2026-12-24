@@ -15,6 +15,17 @@ const tile = (k, icon, c, name, sub, what, warn) => `<button type="button" class
 const act = (what, text, cls = 'do') => `<button type="button" class="${cls}" data-key="h${esc(what)}" data-home="${esc(what)}">${esc(text)}</button>`;
 const shelf = () => live('shelf', 'api/apps', 15000).v, air = () => live('air', 'api/wifi', 3000);
 
+/* ---------- a new version. It is offered, never forced ---------- */
+const news = () => live('news', 'api/update', cache.news?.v?.job?.step ? 1500 : 60000).v;
+export function updatePage() {
+  const v = news(), j = v?.job, c = cache.news, list = a => a?.length ? `<ul class="new" data-key="list">${a.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : '', bad = oops ? `<p class="oops" role="alert">${esc(oops)}</p>` : '';
+  if (j?.step) return { t: 'Updating', h: lead(j.step === 'get' ? 'Getting the new version.' : j.step === 'put' ? 'Putting it in place. This page may go away for a moment and comes back by itself.' : 'The new version did not start. Bringing the old one back.') + `<div class="go${j.step === 'get' ? '' : ' some'}" data-key="bar"><i style="width:${j.step === 'get' ? j.pct || 2 : 30}%"></i></div>` + note('Leave the Pi plugged in.') };
+  if (!v) return { t: 'New version', h: note(c?.e || 'Looking') };
+  if (j?.done && j.ok) return { t: 'Updated', h: lead(j.say) + (j.new?.length ? '<h2>What is new</h2>' + list(j.new) : '') + act('seen', 'Good') };
+  if (v.off || !v.new) return { t: 'New version', h: (j?.done ? lead(j.say) : lead('Berry Alive is up to date.')) };
+  return { t: 'A new version is ready', h: (j?.done ? `<p class="oops">${esc(j.say)}</p>` : '') + bad + list(v.new.new) + act('update', j?.done ? 'Try again' : 'Update now') + '<button type="button" class="do stop" data-key="later" data-home="around">Not now</button>' + note(`Version ${v.new.version}. You have ${v.now}. It takes a few minutes. Your apps and settings stay, and if the new version does not start, the old one comes back.`) };
+}
+
 /* ---------- home ---------- */
 export function health(s) {
   const l = (s.ins || []).filter(i => i.sev === 'bad' || i.sev === 'warn');
@@ -24,6 +35,7 @@ export function home(s) {
   const v = shelf(), h = health(s), here = v?.here, w = s.net?.wifi, on = s.net?.eth?.up ? 'Connected by cable' : w?.up ? 'Connected' : 'Not connected';
   const hero = `<button type="button" data-go="insights"><b class="${h.ok ? 'ok' : h.warn ? 'warn' : ''}">${esc(h.t)}</b><span>${esc(h.s)}</span></button><p>Each red bead is a program that is running right now.</p>`;
   if (!v && !cache.shelf?.e) return { hero, tiles: '' };
+  const u = here && news(), up = u && (u.job?.step ? ['Updating Berry Alive', 'Leave the Pi plugged in'] : u.job?.done && u.job.ok ? ['Berry Alive is updated', 'See what is new'] : u.new ? ['A new version is ready', u.job?.done ? 'It did not work last time' : 'See what is new'] : null);
   const sw = (s.switches || []).map(switchTile).join('');
   const t = [
     here && (v.browser ? tile('web', 'web', 'usb', 'Internet', 'Visit a website', `data-app="start/${v.browser}"`) : v.store ? tile('web', 'web', 'usb', 'Internet', 'Get a web browser first', 'data-go="get:chromium"', 1) : ''),
@@ -32,7 +44,7 @@ export function home(s) {
     here && tile('wifi', 'wifi', 'power', 'Wi-Fi', on, 'data-go="wifi"', on === 'Not connected'), here && tile('keys', 'keys', 'compute', 'Keyboard, mouse', 'Add a wireless one', 'data-go="bluetooth"'),
     !here && v?.sites?.length && tile('apps', 'web', 'usb', 'Web pages', 'What this Pi serves', 'data-go="apps"'),
     tile('look', 'look', 'compute', 'Look inside', 'The live picture, and more tools', 'data-home="inside"'), here && tile('off', 'off', 'power', 'Turn off', 'Or restart', 'data-go="off"')];
-  return { hero, tiles: (sw ? `<div class="swh" data-key="sw">${sw}</div>` : '') + `<div class="bigs" data-key="bigs">${t.filter(Boolean).join('')}</div>` + (here || !v ? '' : note("Apps, Wi-Fi and turning off are on the Pi's own screen.")) };
+  return { hero, tiles: (up ? `<div class="bigs one" data-key="up">${tile('up', 'store', 'usb', up[0], up[1], 'data-go="update"')}</div>` : '') + (sw ? `<div class="swh" data-key="sw">${sw}</div>` : '') + `<div class="bigs" data-key="bigs">${t.filter(Boolean).join('')}</div>` + (here || !v ? '' : note("Apps, Wi-Fi and turning off are on the Pi's own screen.")) };
 }
 
 /* ---------- a keyboard on the screen, for one line of text. What is typed stays here until it is sent ---------- */
@@ -123,6 +135,7 @@ export async function homeTap(what, go) {
   if (op === 'net') { const n = cache.air?.v?.nets.find(q => q.name === x); oops = ''; if (!n || n.on) return; if (cache.air.v.job) post('api/wifi/done').catch(() => { }); const again = cache.air.v.job?.ok === false && cache.air.v.job.name === x; if (n.lock && (!n.known || again)) { open = x; text = ''; return redraw(); } return join(x); }
   if (op === 'wifion') { try { await post('api/wifi/on'); oops = ''; } catch (e) { oops = e.message; } return soon(); }
   if (op === 'power') { try { await post('api/power/' + x); bye = x; oops = ''; } catch (e) { oops = e.message; } return redraw(); }
+  if (op === 'update' || op === 'seen') { try { await post(op === 'seen' ? 'api/update/seen' : 'api/update/go'); oops = ''; } catch (e) { oops = e.message; } if (cache.news) cache.news.t = 0; if (op === 'seen' && !oops) { cache.news.v = null; return go.home(); } return redraw(); }
   if (op === 'clock') { setClock(x); go.clock(); return redraw(); }
   if (op === 'zone') { try { await post('api/time/zone', { name: x }); oops = ''; } catch (e) { oops = e.message; return redraw(); } return go.back(document.querySelector('#ititle').textContent === 'Where are you?' ? 1 : 2); }
   if (op === 'first') { done(); return go.first('get:' + x); }

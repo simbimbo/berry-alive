@@ -73,6 +73,14 @@ sudo ./install.sh --store
 - It never removes other software to make an app fit, stops before the memory card gets full, and takes away only what it added itself. What you made with an app stays.
 - Other devices cannot use it.
 
+## Update with one tap
+
+With `sudo ./install.sh --updates` (plus the other options you use), the Pi's own screen says when there is a new version and what is new in it. Nothing happens until you tap **Update now**. Your apps and settings stay, and if the new version does not start, the old one comes back by itself.
+
+Once a day it asks `appalogue.com` if there is something new. It only accepts a version that is signed with Berry Alive's own key and is newer than yours, so a website that was broken into cannot put anything else on your Pi. Other devices on your network cannot start an update.
+
+*Not live yet: this copy has no key to check with, so the installer says so when you add `--updates`. Until then, run `git pull` and then the installer again.*
+
 ## Use the terminal
 
 A real terminal on the touchscreen or in the browser, made for people who don't live in one. Tap a ready-made command such as **Free space** or **Busiest programs**, and see the real command behind it. Commands that change something are typed for you, and nothing runs until you press Enter. It has its own on-screen keyboard, and keys for Esc, Tab, Ctrl and Stop.
@@ -119,6 +127,7 @@ Two things are only on the Pi's own screen unless you say otherwise. For the ter
 | `--allow 100.64.0.0/10` | Also answers another network, such as a VPN |
 | `--screen` | On the Pi's own screen: start apps and downloads, join Wi-Fi, pair a Bluetooth keyboard or mouse, open the real terminal app, and turn the Pi off. No code |
 | `--store` | The same, and an app store with a fixed list, behind a PIN |
+| `--updates` | Says on the Pi's own screen when there is a new version, and installs it with one tap |
 | `--new-pin` | With `--store`: forgets the PIN, so a new one can be chosen |
 | `--terminal` | Turns on the terminal, on the Pi's own screen. Add `network` for other devices too |
 | `--new-code` | With `--terminal`: replaces the code |
@@ -182,6 +191,7 @@ Demo mode shows made-up readings, so you can work on the page without a Pi. The 
 | `server/pins.py` | Live pins, and the `berry-pin` command |
 | `server/launch.py`, `server/windows.py` | Finds and explains what can be started, and places its windows |
 | `server/store.py`, `store/apps.json` | The app store: the PIN and installing, and the list of apps |
+| `server/update.py`, `tools/make-update.sh` | One-tap updates, and making one |
 | `server/everyday.py` | Joining Wi-Fi, the time zone, and turning the Pi off |
 | `examples/` | Small programs to start and to change |
 | `server/desktop.py`, `server/bluetooth.py` | For hands on the Pi's own screen: the real terminal app, and pairing a keyboard or mouse |

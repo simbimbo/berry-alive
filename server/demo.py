@@ -139,6 +139,25 @@ class Demo:
             def unasked(self, packages): return []
         return store.Store(Pretend(), tempfile.mkdtemp(), fetch=lambda: None)
 
+    def updates(self, path):
+        """A new version that is always there, and that installs nothing."""
+        import threading
+        import update
+        class Pretend:
+            job, to = {}, {'version': '9.9.9', 'size': 900000, 'new': ['This is what an update looks like. In the demo nothing is installed.', 'Each line says one thing that is new.']}
+            def work(self):
+                for i in range(0, 101, 20):
+                    self.job = {'step': 'get', 'pct': i, 'to': '9.9.9'}
+                    time.sleep(.5)
+                self.job = {'step': 'put', 'to': '9.9.9'}
+                time.sleep(4)
+                self.job = {'done': True, 'ok': True, 'to': '9.9.9', 'new': self.to['new'], 'say': 'Berry Alive is now version 9.9.9.'}
+            def answer(self, q):
+                if q['op'] == 'go' and not self.job.get('step'): threading.Thread(target=self.work, daemon=True).start()
+                if q['op'] == 'seen': self.job = {}
+                return {'now': '0.2.0', 'new': None if self.job.get('ok') else self.to, 'job': self.job or None} if q['op'] == 'state' else {'ok': True}
+        return update.serve(Pretend(), path)
+
     def past_checkups(self):
         import checkup
         w = {'start': 49, 'peak': 81.2 if self.board != 'zero' else 71.5, 'secs': 40, 'flags': 4 if self.board != 'zero' else 0, 'vmin': 4.98 if self.board == 'pi5' else None, 'hot': False}

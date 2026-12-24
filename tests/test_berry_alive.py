@@ -1,5 +1,6 @@
 """Run with: python3 -m unittest discover tests"""
 import contextlib
+import hashlib
 import http.client
 import io
 import json
@@ -7,6 +8,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 import threading
 import time
@@ -24,6 +26,7 @@ import launch  # noqa: E402
 import pins  # noqa: E402
 import store  # noqa: E402
 import terminal  # noqa: E402
+import update  # noqa: E402
 
 
 class Parsing(unittest.TestCase):
@@ -530,6 +533,126 @@ class Everyday(unittest.TestCase):
         p = everyday.Power(lambda *c: (did.append(c), (True, 's "challenge"'))[1])
         self.assertIn('error', p.do('off'))
         self.assertEqual(p.do('halt; rm'), {'error': 'Bad request.'})
+
+
+@unittest.skipUnless(shutil.which('ssh-keygen'), 'needs ssh-keygen')
+class Updates(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.t = tempfile.TemporaryDirectory()
+        cls.keys = {}
+        for n in ('ours', 'theirs'):
+            k = os.path.join(cls.t.name, n)
+            subprocess.run(['ssh-keygen', '-q', '-t', 'ed25519', '-N', '', '-C', 'test', '-f', k], check=True)
+            with open(k + '.pub') as f, open(k + '.allowed', 'w') as g: g.write('berry-alive ' + f.read())
+            cls.keys[n] = k
+
+    @classmethod
+    def tearDownClass(cls): cls.t.cleanup()
+
+    def setUp(self):
+        self.d = tempfile.mkdtemp(dir=self.t.name)
+        self.app, self.folder = os.path.join(self.d, 'app'), os.path.join(self.d, 'folder')
+        os.makedirs(self.folder)
+        self.tree(self.app, '0.2.0')
+        self.site, self.installed, self.starts = {}, [], True
+
+    def tree(self, root, v):
+        os.makedirs(os.path.join(root, 'server'))
+        for name, text in (('server/berry_alive.py', f"VERSION = '{v}'\n"), ('install.sh', '#!/bin/sh\n')):
+            with open(os.path.join(root, name), 'w') as f: f.write(text)
+
+    def publish(self, v='0.3.0', inside=None, key='ours', add=None, **more):
+        src = os.path.join(tempfile.mkdtemp(dir=self.d), 'x')
+        self.tree(src, inside or v)
+        b = io.BytesIO()
+        with tarfile.open(fileobj=b, mode='w:gz') as t:
+            t.add(src, 'berry-alive')
+            if add: t.addfile(add)
+        b = b.getvalue()
+        m = json.dumps({'version': v, 'file': 'p.tar.gz', 'size': len(b), 'sha256': hashlib.sha256(b).hexdigest(), 'new': ['Faster'], **more}).encode()
+        s = subprocess.run(['ssh-keygen', '-q', '-Y', 'sign', '-f', self.keys[key], '-n', 'berry-alive-update', '-'], input=m, capture_output=True, check=True).stdout
+        self.site = {'p.tar.gz': b, 'update.json': m, 'update.json.sig': s}
+
+    def get(self, name, most, tell=None):
+        if name not in self.site: raise OSError('gone')
+        return self.site[name]
+
+    def updater(self):
+        u = update.Updater(self.folder, '0.2.0', self.get, lambda a, b: update.offer(a, b, self.keys['ours'] + '.allowed'), self.job, lambda: False)
+        u.look()
+        return u
+
+    def job(self, what):
+        def install(root):
+            self.installed.append(update.version(root))
+            if root != self.app:
+                shutil.rmtree(self.app)
+                shutil.copytree(root, self.app)
+            return True
+        p = update.Put(self.folder, self.app, None, self.keys['ours'] + '.allowed', self.get, install, lambda want: update.version(self.app) == want and (self.starts or want == '0.2.0'))
+        p.put() if what == '--put' else p.back('0.3.0')
+
+    def go(self):
+        u = self.updater()
+        u.answer({'op': 'go'})
+        return u.answer({'op': 'state'})['job'] or {}
+
+    def test_an_update_is_offered_and_installed(self):
+        self.publish()
+        u = self.updater()
+        u.asked = time.monotonic()
+        self.assertEqual(u.answer({'op': 'state'})['new']['version'], '0.3.0')
+        self.assertEqual(self.installed, [])                          # it asks first
+        j = self.go()
+        self.assertEqual((j['ok'], j['new'], update.version(self.app), update.version(os.path.join(self.folder, 'old'))), (True, ['Faster'], '0.3.0', '0.2.0'))
+
+    def test_only_our_signature_counts(self):
+        self.publish(key='theirs')
+        self.assertIsNone(self.updater().found)
+        self.publish()
+        self.site['update.json'] = self.site['update.json'].replace(b'Faster', b'Slower')
+        self.assertIsNone(self.updater().found)
+        self.assertEqual(os.listdir(self.folder), [])
+
+    def test_older_and_equal_versions_are_not_offered(self):
+        for v in ('0.1.9', '0.2.0'):
+            self.publish(v)
+            self.assertIsNone(self.updater().found)
+        self.publish('0.10.0')
+        self.assertTrue(self.updater().found)
+
+    def test_a_bad_package_changes_nothing(self):
+        link = tarfile.TarInfo('berry-alive/link')
+        link.type, link.linkname = tarfile.SYMTYPE, '/etc/passwd'
+        for how in ({'inside': '0.2.5'}, {'add': tarfile.TarInfo('berry-alive/../../x')}, {'add': tarfile.TarInfo('/etc/x')}, {'add': link}, {'sha256': '0' * 64}):
+            self.publish(**how)
+            j = self.go()
+            self.assertFalse(j['ok'], how)
+            self.assertIn('Nothing has changed', j['say'])
+        self.publish()
+        del self.site['p.tar.gz']
+        self.site = dict(self.site)
+        self.assertIn('could not download', self.go()['say'])
+        self.assertEqual((self.installed, update.version(self.app)), ([], '0.2.0'))
+
+    def test_the_old_version_comes_back(self):
+        self.publish()
+        self.starts = False
+        j = self.go()
+        self.assertEqual((j['ok'], self.installed, update.version(self.app)), (False, ['0.3.0', '0.2.0'], '0.2.0'))
+        self.assertIn('old one is back', j['say'])
+
+    def test_a_power_cut(self):
+        self.publish()
+        u = self.updater()
+        shutil.copytree(self.app, os.path.join(self.folder, 'old'))
+        u.notes.write(step='put', to='0.3.0')
+        u.recover()
+        self.assertEqual((self.installed, u.notes.read()['ok']), (['0.2.0'], False))
+        u.notes.write(step='get', to='0.3.0')
+        u.recover()
+        self.assertEqual((len(self.installed), u.notes.read()['done']), (1, True))
 
 
 class Jobs(unittest.TestCase):

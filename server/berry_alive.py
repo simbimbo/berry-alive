@@ -47,6 +47,7 @@ LOOK_ONLY = os.environ.get('BERRY_LOOK_ONLY', '') not in ('', '0')          # le
 TERMINAL = os.environ.get('BERRY_TERMINAL') or '/run/berry-alive-terminal/socket'      # where the terminal listens, if its owner turned it on
 DESKTOP = os.environ.get('BERRY_DESKTOP') or '/run/berry-alive-desktop/socket'       # the helper for hands on the Pi's own screen (desktop.py)
 APPSTORE = os.environ.get('BERRY_STORE') or '/run/berry-alive-store/socket'          # the app store, if the owner turned it on (store.py)
+UPDATES = os.environ.get('BERRY_UPDATE') or '/run/berry-alive-update/socket'          # one-tap updates, if the owner turned them on (update.py)
 VERSION = '0.2.0'
 
 HZ, PAGE = os.sysconf('SC_CLK_TCK'), os.sysconf('SC_PAGE_SIZE')
@@ -921,6 +922,18 @@ class Web(BaseHTTPRequestHandler):
         if q['op'] == 'state' and 'error' not in r: r['opens'] = bool(SHELF or os.path.exists(DESKTOP))
         self.send(r, code=409 if 'error' in r else 200)
 
+    def ask_update(self, op):
+        """A new version of Berry Alive, only from the Pi's own screen. update.py decides what counts as one."""
+        if not self.on_the_pi(): return self.send({'error': "Berry Alive is updated on the Pi's own screen."}, code=403)
+        if not os.path.exists(UPDATES): return self.send({'off': True} if op == 'state' else {'error': 'Updates are off.'}, code=200 if op == 'state' else 404)
+        r = self.pass_on({'op': op}, UPDATES)
+        self.send(r, code=409 if 'error' in r else 200)
+
+    def busy(self):
+        """Something is being installed, so this is no time to turn off or to start another installation."""
+        if os.path.exists(APPSTORE) and (self.pass_on({'op': 'state'}, APPSTORE, 60).get('job') or {}).get('step') in ('put', 'out'): return 'An app is being installed or removed right now. Wait until that is done.'
+        if os.path.exists(UPDATES) and (self.pass_on({'op': 'state'}, UPDATES).get('job') or {}).get('step'): return 'Berry Alive is being updated right now. Wait until that is done.'
+
     def ask_terminal(self, op, body=None):
         """Passes one message to the terminal program and its answer back. The code is checked there, not here."""
         body = body or {}
@@ -969,9 +982,12 @@ class Web(BaseHTTPRequestHandler):
             try: body = json.loads(self.rfile.read(int(n))) if n.isdigit() and 0 < int(n) < 800 else {}
             except (ValueError, OSError): body = None
             if not isinstance(body, dict) or what not in {'wifi': ('on', 'join', 'done'), 'power': ('off', 'restart'), 'time': ('zone',)}[kind]: return self.send({'error': 'Bad request.'}, code=400)
-            if kind == 'power' and self.on_the_pi() and os.path.exists(APPSTORE) and ((self.pass_on({'op': 'state'}, APPSTORE, 60).get('job') or {}).get('step') in ('put', 'out')):
-                return self.send({'error': 'An app is being installed or removed right now. Wait until that is done.'}, code=409)
+            wait = kind == 'power' and self.on_the_pi() and self.busy()
+            if wait: return self.send({'error': wait}, code=409)
             return self.ask_desktop(kind, what=what, **({'name': body.get('name'), 'password': body.get('password')} if what == 'join' else {'name': body.get('name')} if what == 'zone' else {}))
+        if self.path in ('/api/update/go', '/api/update/seen') and not LOOK_ONLY:
+            wait = self.path.endswith('go') and self.on_the_pi() and self.busy()
+            return self.send({'error': wait}, code=409) if wait else self.ask_update(self.path[12:])
         if self.path.startswith('/api/apps/') and not LOOK_ONLY:
             m = re.fullmatch(r'/api/apps/(start|stop|show|read|run|part|web)/([\w]{1,20})(?:/([0-9a-f]{12}))?', self.path)
             if not m or m[1] == 'web' and int(m[2] if m[2].isdigit() else -1) not in [x['port'] for x in sites()]: return self.send({'error': 'Bad request.'}, code=400)
@@ -1012,6 +1028,7 @@ class Web(BaseHTTPRequestHandler):
         if path == '/api/store' and not LOOK_ONLY: return self.ask_store({'op': 'state'})
         if path.startswith('/api/store/look/') and not LOOK_ONLY: return self.ask_store({'op': 'look', 'id': path[16:]})
         if path == '/api/bluetooth' and not LOOK_ONLY: return self.ask_desktop('state')
+        if path == '/api/update' and not LOOK_ONLY: return self.ask_update('state')
         if path == '/api/wifi' and not LOOK_ONLY: return self.ask_desktop('wifi')
         if path == '/api/terminal': return self.send({'error': 'This Pi is set to look only.'}) if LOOK_ONLY else self.send({'desktop': True}) if self.on_the_pi() and not SHELF and os.path.exists(DESKTOP) else self.ask_terminal('hello')
         if path == '/api/checkups': return self.send(CHECK.past if CHECK else [])
@@ -1054,7 +1071,7 @@ class Server(ThreadingHTTPServer):
 
 
 def main():
-    global H, CHECK, PINS, TERMINAL, SHELF, APPSTORE
+    global H, CHECK, PINS, TERMINAL, SHELF, APPSTORE, UPDATES
     demo = None
     if '--demo' in sys.argv:
         import demo as demo_module
@@ -1067,6 +1084,8 @@ def main():
         TERMINAL = os.path.join(tempfile.mkdtemp(), 'socket')
         APPSTORE = TERMINAL + '-store'
         threading.Thread(target=store.serve(demo.store(), APPSTORE).serve_forever, daemon=True).start()
+        UPDATES = TERMINAL + '-update'
+        threading.Thread(target=demo.updates(UPDATES).serve_forever, daemon=True).start()
         pretend = terminal.Terminal('00:' + terminal.fingerprint('12345678', b'\0'), True, [sys.executable, '-B', os.path.join(ROOT, 'server', 'demo_shell.py')])
         threading.Thread(target=terminal.serve(pretend, TERMINAL).serve_forever, daemon=True).start()
         threading.Thread(target=fast, args=(demo.read, False), daemon=True).start()
