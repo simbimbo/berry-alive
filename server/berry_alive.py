@@ -772,7 +772,7 @@ def publish(st):
 
 
 def fast(read=read_all, changes=True):
-    due, n = time.time(), 0
+    due, n = time.monotonic(), 0                          # not the time of day: that jumps when a Pi gets the right time from the internet
     while True:
         try:
             st = read()
@@ -785,18 +785,18 @@ def fast(read=read_all, changes=True):
             if n % 120 == 0: H.flush()
         except Exception as e: print(f'fast: {type(e).__name__}: {e}', flush=True)
         due += 1.0
-        time.sleep(max(0.05, due - time.time()))
-        if due < time.time() - 3: due = time.time()
+        time.sleep(max(0.05, due - time.monotonic()))
+        if due < time.monotonic() - 3: due = time.monotonic()
 
 
 def loop(fn, every, delay=0.0):
     def go():
         time.sleep(delay)
         while True:
-            t = time.time()
+            t = time.monotonic()
             try: fn()
             except Exception as e: print(f'{fn.__name__}: {type(e).__name__}: {e}', flush=True)
-            time.sleep(max(0.2, every - (time.time() - t)))
+            time.sleep(max(0.2, every - (time.monotonic() - t)))
     threading.Thread(target=go, daemon=True, name=fn.__name__).start()
 
 

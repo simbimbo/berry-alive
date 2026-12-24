@@ -21,6 +21,8 @@ let how = (() => { try { return localStorage.getItem('berry.clock') || '12'; } c
 export const clockAs = () => how, setClock = x => { if (!CLOCKS[x]) return; how = x; try { localStorage.setItem('berry.clock', x); } catch { /* until the page is closed */ } };
 export const clock = (t, sec, as = how, zone) => new Date(t * 1000).toLocaleTimeString(as === '12' ? 'en-US' : 'en-GB', { hour: as === '12' ? 'numeric' : '2-digit', minute: '2-digit', hour12: as === '12', ...(as === '12' ? {} : { hourCycle: 'h23', hour12: undefined }), ...(sec ? { second: '2-digit' } : {}), ...(as === 'utc' ? { timeZone: 'UTC' } : zone ? { timeZone: zone } : {}) }) + (as === 'utc' ? ' UTC' : '');
 export const day = t => new Date(t * 1000).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short', ...(how === 'utc' ? { timeZone: 'UTC' } : {}) });
+/* Seconds that only go forward. The time of day jumps when a Pi gets the right time from the internet. */
+export const tick = () => performance.now() + 1e9;
 export const get = async u => { const r = await fetch(u); const j = await r.json(); if (!r.ok) throw Error(j.error || r.status); return j; };
 export const post = async (u, body) => { const r = await fetch(u, { method: 'POST', headers: { 'X-Berry-Alive': '1' }, body: body && JSON.stringify(body) }); const j = await r.json(); if (!r.ok) throw Error(j.error || r.status); return j; };
 

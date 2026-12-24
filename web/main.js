@@ -1,5 +1,5 @@
 /* Moving around, time travel and the live connection. */
-import { $, C, LAYERS, clamp, clock, day, get, morph, post } from './lib.js';
+import { tick, $, C, LAYERS, clamp, clock, day, get, morph, post } from './lib.js';
 import * as Sc from './scene.js';
 import { D, col, paint, wire } from './chart.js';
 import { openTerm, openDesktop, closeTerm, isOpen, onMove } from './term.js';
@@ -175,7 +175,7 @@ let lastMsg = 0;
 function connect() {
   const es = new EventSource('api/stream');
   es.onmessage = m => {
-    const s = JSON.parse(m.data); if (!s.model) return; if (V.live && V.live.v !== s.v) return location.reload(); lastMsg = Date.now(); online = true; document.body.classList.remove('stale'); V.live = s;
+    const s = JSON.parse(m.data); if (!s.model) return; if (V.live && V.live.v !== s.v) return location.reload(); lastMsg = tick(); online = true; document.body.classList.remove('stale'); V.live = s;
     if (!D.recent.length || s.row[0] > D.recent.at(-1)[0]) { D.recent.push(s.row); if (D.recent.length > 900) D.recent.shift(); if (!D.hist.length || s.row[0] - D.hist.at(-1)[0] >= Math.max(10, hours * 3.6)) D.hist.push(s.row); }
     if (s.ev !== lastEv) { const was = lastEv; lastEv = s.ev; get('api/events').then(l => { evs = l; if (was) happened(l.filter(e => e.id > was && e.kind !== 'start').slice(-3)); drawLine(); }).catch(() => { }); }
     apply();
@@ -183,7 +183,7 @@ function connect() {
   es.onerror = () => { es.close(); lost(); setTimeout(connect, 2500); };
 }
 function lost() { online = false; document.body.classList.toggle('stale', !!V.live); if (cursor == null) for (const f of Sc.FL) f.t = 0; header(); }
-setInterval(() => { if (online && Date.now() - lastMsg > 6000) lost(); else header(); }, 1000);
+setInterval(() => { if (online && tick() - lastMsg > 6000) lost(); else header(); }, 1000);
 
 (async () => {
   Sc.resize(); layerBar(); fit(); pressed(); wire($('#ibody'), $('#tip'));

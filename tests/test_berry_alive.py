@@ -13,6 +13,7 @@ import tempfile
 import threading
 import time
 import unittest
+import unittest.mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'server'))
@@ -468,6 +469,20 @@ class StartingThings(unittest.TestCase):
                 v.apps('/api/apps/look/' + self.files()['a.py']['id'])
                 self.assertEqual(v.sent[0], 200 if here else 403)
         finally: ba.SHELF = was
+
+
+class Clock(unittest.TestCase):
+    def test_reading_goes_on_when_the_time_jumps_back(self):
+        n, start = [0], time.time()
+        def read():
+            n[0] += 1
+            if n[0] > 2: raise SystemExit
+            raise ValueError('only counting')
+        with unittest.mock.patch.object(ba.time, 'time', lambda: start - 40000 * n[0]), contextlib.redirect_stdout(io.StringIO()):
+            t = threading.Thread(target=ba.fast, args=(read, False), daemon=True)
+            t.start()
+            t.join(6)
+        self.assertEqual(n[0], 3)
 
 
 class Everyday(unittest.TestCase):
