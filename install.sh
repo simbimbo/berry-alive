@@ -23,6 +23,11 @@ Usage: sudo ./install.sh [options]
 TEXT
 }
 fail() { echo "$1" >&2; exit 1; }
+# This Pi's own addresses on the home network, without the ones that only exist inside it (containers) or on a VPN.
+addresses() {
+  ip -4 -o addr show up scope global 2>/dev/null |
+    awk '$2 !~ /^(docker|podman|br-|veth|virbr|cni|lxc|tun|tap|wg|tailscale|zt)/ { sub("/.*", "", $4); print $4 }'
+}
 
 while [ $# -gt 0 ]; do
   case $1 in
@@ -111,7 +116,10 @@ until python3 -c 'import sys, urllib.request; urllib.request.urlopen("http://127
   [ $i -lt 15 ] || fail "It was installed but does not answer. To see why: journalctl -u berry-alive -n 30"
   sleep 1
 done
-echo "It's alive! Open http://$(hostname).local:$PORT"
+echo "It's alive! On a phone or computer on the same network, open:"
+echo "  http://$(hostname).local:$PORT"
+for a in $(addresses); do echo "  http://$a:$PORT  (if the name does not work)"; done
+echo "On the Pi's own screen, if it has one: http://localhost:$PORT"
 
 if [ -n "$TERMINAL" ]; then
   if [ -n "$NEWCODE" ] || [ ! -s $CODE ]; then

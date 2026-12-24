@@ -446,5 +446,19 @@ class Terminals(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
 
 
+class Installing(unittest.TestCase):
+    def test_it_offers_only_addresses_other_devices_can_use(self):
+        text = open(os.path.join(os.path.dirname(__file__), '..', 'install.sh')).read()
+        function = text[text.index('addresses() {'):]
+        function = function[:function.index('\n}\n') + 3]
+        lines = ('2: eth0    inet 192.168.1.20/24 brd 192.168.1.255 scope global eth0', '3: wlan0    inet 192.168.1.21/24 scope global dynamic wlan0', '4: docker0    inet 172.17.0.1/16 scope global docker0',
+                 '5: br-1a2b    inet 172.18.0.1/16 scope global br-1a2b', '6: tailscale0    inet 100.64.0.9/32 scope global tailscale0')
+        with tempfile.TemporaryDirectory() as d:
+            with open(d + '/ip', 'w') as f: f.write('#!/bin/sh\ncat <<END\n' + '\n'.join(lines) + '\nEND\n')
+            os.chmod(d + '/ip', 0o755)
+            r = subprocess.run(['sh', '-c', function + 'addresses'], capture_output=True, text=True, env={**os.environ, 'PATH': d + ':' + os.environ['PATH']})
+        self.assertEqual(r.stdout.split(), ['192.168.1.20', '192.168.1.21'], r.stderr)
+
+
 if __name__ == '__main__':
     unittest.main()

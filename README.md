@@ -42,7 +42,7 @@ sudo ./install.sh --terminal            # on the Pi's own screen
 sudo ./install.sh --terminal network    # also from other devices
 ```
 
-If the Pi's own screen runs a desktop, a small helper can open the Pi's real terminal app there instead, with a keyboard for fingers under it and an X to close it. The same helper lets you pair a Bluetooth keyboard or mouse by touch. Neither works from other devices, and anyone who can touch the screen can use both, without a code. The installer does not set this up yet. To try it, give both programs the same `BERRY_DESKTOP` path and start `python3 server/desktop.py` in your desktop session.
+If the Pi's own screen runs a desktop, a small helper can open the Pi's real terminal app there instead, with a keyboard for fingers under it and an X to close it. The same helper lets you pair a Bluetooth keyboard or mouse by touch. Neither works from other devices, and anyone who can touch the screen can use both, without a code. **This part is not ready yet:** the installer does not set it up, and pairing has not been tried with a real keyboard or mouse. To try it, give both programs the same `BERRY_DESKTOP` path and start `python3 server/desktop.py` in your desktop session.
 
 The installer shows a code once. Whoever has that code can do everything your account can, `sudo` included. It locks after ten minutes without typing. Your shell keeps running, and the code brings it back.
 
@@ -51,12 +51,24 @@ The installer shows a code once. Whoever has that code can do everything your ac
 You need a Raspberry Pi with Raspberry Pi OS or another Linux that uses systemd, and Python 3.9 or newer. There is nothing else to download.
 
 ```sh
-git clone https://github.com/OWNER/berry-alive.git
+git clone https://github.com/simbimbo/berry-alive.git
 cd berry-alive
 sudo ./install.sh
 ```
 
-Then open `http://YOUR-PI.local:3141` on any device on the same network. (3141, like the number.)
+When it is done, the installer shows the address to open. (The port is 3141, like the number.)
+
+### No screen on the Pi?
+
+You don't need one. Berry Alive is a web page, so any phone, tablet or computer on the same network can show it.
+
+1. **Get to the Pi.** If you haven't yet, turn on SSH and set the Wi-Fi in Raspberry Pi Imager when you write the card. Then, on your computer, run `ssh YOU@YOUR-PI.local` and install Berry Alive as above.
+2. **Open the page.** On your phone or computer, go to `http://YOUR-PI.local:3141`, with the Pi's own name in place of `YOUR-PI`. Type the `http://` too.
+3. **If the name doesn't work,** use the Pi's number instead, such as `http://192.168.1.20:3141`. The installer shows it, `hostname -I` on the Pi does too, and so does your router's list of devices. Your router may give the Pi a new number one day, so try the name first.
+
+Still nothing? Check that both devices are on the same network, and not on a guest Wi-Fi, which often keeps devices apart. If you turned on a firewall on the Pi, let your own network in. With `ufw` that is `sudo ufw allow from 192.168.1.0/24 to any port 3141 proto tcp`, with your network's numbers. Don't open the port on your router: the page is not made for the internet.
+
+Two things are only on the Pi's own screen unless you say otherwise. For the terminal, install with `--terminal network`. For a switch, add `--network` to `berry-pin`. Read [Privacy and safety](#privacy-and-safety) first.
 
 | Option | What it does |
 | --- | --- |
@@ -90,7 +102,7 @@ The picture follows what your Pi can measure. Missing sensors are left out, neve
 | Power use in watts, supply voltage | ✓ | | | |
 | Fan, NVMe drives | if fitted | | | |
 
-So far it has only been tested on a real **Raspberry Pi 5**. The other drawings have been checked with made-up readings. If you run it on another model, please open an issue and say how it went. A 400, 500 or compute module is drawn as its closest relative.
+So far it has only been tested on a real **Raspberry Pi 5**. The other drawings have been checked with made-up readings. Live pins and the installer's `--terminal` option are new and have only been tried in demo mode or a preview. If you run it on another model, please open an issue and say how it went. A 400, 500 or compute module is drawn as its closest relative.
 
 ## Privacy and safety
 

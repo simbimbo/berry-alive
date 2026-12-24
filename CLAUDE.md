@@ -10,7 +10,7 @@ A live, animated picture of the one Raspberry Pi it runs on. `README.md` says wh
 - Anything that could change the Pi or what is wired to it needs the owner to switch it on at the Pi first. Being on the same network is not enough. Pins work this way: only those named with `berry-pin` can be switched. The terminal too: off by default, turned on with `install.sh --terminal`, behind a code.
 - What is typed or shown in the terminal never goes into the shared live state, the recordings or the logs.
 - Never send command arguments, file contents or account names to the page.
-- This repository is meant to be public. Put nothing personal in it: no names, addresses, host names or email.
+- This repository is public. Put nothing personal in it: no names, addresses, host names or email.
 
 ## Checks
 - `python3 -m unittest discover tests`
