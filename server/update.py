@@ -185,7 +185,7 @@ class Put:
         """The page answers with the right version, and every part keeps running for a while."""
         with open(self.options) as f: options = f.read().splitlines()[1:]
         port = options[options.index('--port') + 1] if '--port' in options else '3141'
-        parts = ['berry-alive.service'] + [f'berry-alive-{p}.service' for p in ('screen', 'store', 'terminal', 'update') if os.path.exists(f'/etc/systemd/system/berry-alive-{p}.service')]
+        parts = ['berry-alive.service'] + [f'berry-alive-{p}.service' for p in ('screen', 'store', 'terminal', 'update', 'first') if os.path.exists(f'/etc/systemd/system/berry-alive-{p}.service')]
         good, until = 0, time.monotonic() + 90
         while time.monotonic() < until:
             time.sleep(2)

@@ -7,6 +7,7 @@ import io
 import json
 import os
 import shutil
+import socket
 import subprocess
 import sys
 import tarfile
@@ -1051,6 +1052,41 @@ class FirstStart(unittest.TestCase):
         self.assertEqual([(c, say) for c, say in self.did if c[0] == 'chpasswd'], [(('chpasswd',), getpass.getuser() + ':top secret: 1\n')])
         self.assertFalse([c for c, _ in self.did if any('secret' in x for x in c)])
         self.assertNotIn('secret', json.dumps(self.first.do({'op': 'state'})))
+
+    def test_only_the_web_server_is_answered(self):
+        me, proc = os.getuid(), self.dir.name
+        for pid, group in ((1, 'system.slice/berry-alive.service'), (2, 'user.slice/user-1000.slice/session-1.scope'), (3, 'system.slice/berry-alive-screen.service'), (4, 'user.slice/x/system.slice/berry-alive.service')):
+            os.mkdir(f'{proc}/{pid}')
+            with open(f'{proc}/{pid}/cgroup', 'w') as f: f.write(f'0::/{group}\n')
+        self.assertEqual([firststart.from_page(p, me, me + 1, proc) for p in (1, 2, 3, 4, 5, 0)], [True, False, False, False, False, False])
+        self.assertFalse(firststart.from_page(1, me, me, proc))          # the owner's own programs
+        self.assertFalse(firststart.from_page(1, me + 2, me + 1, proc))  # the number belongs to another program by now
+
+    @unittest.skipUnless(sys.platform == 'linux', 'needs Linux')
+    def test_other_programs_get_no_answer_and_change_nothing(self):
+        path = self.dir.name + '/s'
+        for owner, answered in ((None, True), (0, False), (os.getuid(), False)):
+            s = firststart.serve(self.first, path, owner)
+            threading.Thread(target=s.serve_forever, daemon=True).start()
+            with socket.socket(socket.AF_UNIX) as c:
+                c.settimeout(5)
+                c.connect(path)
+                try: c.sendall(b'{"op": "keyboard", "id": "de"}\n'); got = c.recv(100)
+                except OSError: got = b''
+            self.rest()
+            self.assertEqual((bool(got), bool(self.did)), (answered, answered), owner)
+            self.did.clear()
+            s.shutdown()
+            s.server_close()
+
+    def test_no_download_runs_before_there_is_a_password(self):
+        h = object.__new__(ba.Web)
+        h.on_the_pi = lambda: True
+        with unittest.mock.patch.object(ba, 'FIRST', self.dir.name):
+            for fresh, look, stop in ((True, {'trust': True}, True), (True, {'part': {}, 'kind': 'deb'}, True), (True, {'kind': 'pdf'}, False), (False, {'trust': True}, False), (None, {'trust': True}, True)):
+                h.pass_on, h.ask_desktop = lambda *a: {'fresh': fresh}, lambda *a, **k: look
+                self.assertEqual(bool(h.run_first('x')), stop, (fresh, look))
+        with unittest.mock.patch.object(ba, 'FIRST', self.dir.name + '/none'): self.assertIsNone(h.run_first('x'))
 
     def test_in_doubt_there_is_a_password(self):
         for self.status in ('', 'me NP 2026', 'me P 2026'): self.assertFalse(self.first.fresh())

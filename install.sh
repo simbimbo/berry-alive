@@ -4,6 +4,7 @@ set -eu
 
 PORT=3141 FOLDERS= ALLOW= LOOK= TERMINAL= SCREEN= STORE= UPDATES= CARD= NEWCODE= NEWPIN= ACTION=install
 APP=/opt/berry-alive UNITS=/etc/systemd/system CODE=/etc/berry-alive-terminal RULES=/etc/polkit-1/rules.d/50-berry-alive.rules CLOCK=/etc/NetworkManager/dispatcher.d/50-berry-alive-time
+KIOSK=/usr/local/bin/berry-alive-kiosk OPENS=/etc/xdg/autostart/berry-alive.desktop
 
 usage() {
   cat <<TEXT
@@ -22,7 +23,7 @@ Usage: sudo ./install.sh [options]
   --updates      tell you on the Pi's own screen when there is a new version, and install it when you tap Update.
                  Without this, you update by running the installer again.
   --card         for whoever makes a ready-made card: --screen, and the welcome also asks for the country,
-                 the keyboard and a first password. Leave it out on a Pi that you set up yourself.
+                 the keyboard and a first password. Berry Alive also opens full screen with the desktop. Leave it out on a Pi that you set up yourself.
   --terminal     turn on the terminal, on the Pi's own screen. It asks for a code, shown once.
                  Whoever has the code can do everything your account can, sudo included.
   --terminal network   the same, and also for other devices on your network.
@@ -65,7 +66,7 @@ command -v systemctl >/dev/null || fail "This installer needs systemd. You can s
 if [ $ACTION = uninstall ]; then
   systemctl disable --now berry-alive.service berry-alive-terminal.service berry-alive-screen.service berry-alive-store.service berry-alive-update.service berry-alive-first.service berry-alive-folders.timer 2>/dev/null || true
   rm -f $UNITS/berry-alive.service $UNITS/berry-alive-terminal.service $UNITS/berry-alive-screen.service $UNITS/berry-alive-store.service $UNITS/berry-alive-update.service $UNITS/berry-alive-first.service $UNITS/berry-alive-folders.service $UNITS/berry-alive-folders.timer /etc/default/berry-alive /etc/berry-alive-options
-  rm -rf $APP /run/berry-alive-folders /run/berry-alive-terminal /run/berry-alive-desktop /run/berry-alive-store /var/lib/berry-alive-store /var/cache/berry-alive-store /run/berry-alive-update /run/berry-alive-first /var/lib/berry-alive-update $CODE /etc/berry-alive-pins $RULES $CLOCK
+  rm -rf $APP /run/berry-alive-folders /run/berry-alive-terminal /run/berry-alive-desktop /run/berry-alive-store /var/lib/berry-alive-store /var/cache/berry-alive-store /run/berry-alive-update /run/berry-alive-first /var/lib/berry-alive-update $CODE /etc/berry-alive-pins $RULES $CLOCK $KIOSK $OPENS
   [ ! -L /usr/local/bin/berry-pin ] || rm -f /usr/local/bin/berry-pin
   systemctl daemon-reload
   echo "Berry Alive is removed. Apps you added with its store are still there."
@@ -202,10 +203,13 @@ elif [ -e $UNITS/berry-alive-update.service ]; then
 fi
 
 if [ -n "$CARD" ]; then
+  # Whoever wants the plain desktop deletes $OPENS. An update does not bring it back.
+  if [ ! -e $UNITS/berry-alive-first.service ] || [ -e $OPENS ]; then install -D -o root -g root -m 644 install/berry-alive-kiosk.desktop $OPENS; fi
+  install -o root -g root -m 755 install/berry-alive-kiosk $KIOSK
   cp install/berry-alive-first.service $UNITS/
 elif [ -e $UNITS/berry-alive-first.service ]; then
   systemctl disable --quiet berry-alive-first.service 2>/dev/null || true
-  rm -f $UNITS/berry-alive-first.service
+  rm -f $UNITS/berry-alive-first.service $KIOSK $OPENS
 fi
 
 # What was chosen, so that an update can keep it: the account, then one option per line

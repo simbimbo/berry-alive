@@ -8,12 +8,17 @@ keyboard or a first password, each checked against what this Pi knows, and never
 The account has no password at first: nobody can sign in with it from elsewhere, and "sudo" does not work. The password can be chosen here
 once. After that only somebody who knows it can change it, with "passwd". It goes to the system's own tool through its input, and is not
 written down or kept here.
+
+Only the web server is answered (`from_page`), and it answers only the Pi's own screen. A program somebody downloaded must not be the one that
+chooses the password, so Berry Alive starts none before there is one (`run_first` in berry_alive.py).
 """
 import json
 import os
 import pwd
 import re
+import socket
 import socketserver
+import struct
 import subprocess
 import sys
 import threading
@@ -101,11 +106,23 @@ class First:
             return {'error': 'Bad request.'}
 
 
-def serve(first, path):
+def from_page(pid, uid, owner, proc='/proc'):
+    """Whether the other end is Berry Alive's own web server. The system decides which service a program belongs to, and no other program can join it."""
+    try:
+        if pid <= 0 or uid == owner or os.stat(f'{proc}/{pid}').st_uid != uid: return False
+        with open(f'{proc}/{pid}/cgroup', encoding='utf8') as f: return '0::/system.slice/berry-alive.service' in f.read().split('\n')
+    except OSError: return False
+
+
+def serve(first, path, owner):
+    """`owner` is the number of the account a password is chosen for. None answers everybody, for the demo."""
     class Handler(socketserver.StreamRequestHandler):
         timeout = 10
 
         def handle(self):
+            if owner is not None:
+                pid, uid, _ = struct.unpack('3i', self.request.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
+                if not from_page(pid, uid, owner): return
             try: self.wfile.write(json.dumps(first.do(json.loads(self.rfile.readline(1000)))).encode() + b'\n')
             except (OSError, ValueError, KeyError, TypeError, AttributeError): pass
 
@@ -114,15 +131,14 @@ def serve(first, path):
     try: os.unlink(path)
     except FileNotFoundError: pass
     s = Server(path, Handler)
-    os.chmod(path, 0o666)                                 # programs on the Pi can ask, but only for what is listed above
+    os.chmod(path, 0o666)                                 # the web server's account changes at every start. from_page is what protects this
     return s
 
 
 def main():
     if os.getuid() != 0: sys.exit('This needs sudo, because the settings do.')
     with open(OPTIONS, encoding='utf8') as f: owner = f.readline().strip()
-    pwd.getpwnam(owner)
-    serve(First(owner), '/run/berry-alive-first/socket').serve_forever()
+    serve(First(owner), '/run/berry-alive-first/socket', pwd.getpwnam(owner).pw_uid).serve_forever()
 
 
 if __name__ == '__main__':

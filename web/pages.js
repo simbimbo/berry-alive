@@ -124,14 +124,15 @@ const MORE = new Set(); export const more = k => { MORE.add(k); refresh(); };
 function startPage(s, id) {
   const c = live('look' + id, 'api/apps/look/' + id, 2500), v = c.v; if (!v) return { t: 'Your download', h: note(c.e || 'Having a look') };
   const n = v.note, go = v.do && (v.trust ? `${v.do.replace(' it', '')} ${v.name}` : v.do), risky = v.says.some(x => x.sev === 'warn');
+  const wait = noPassword() && (v.trust || v.part || v.kind === 'deb');        // a card without a password yet: berry_alive.py refuses it as well
   const says = v.says.length ? `<ul class="says" data-key="says">${v.says.map(x => `<li><i class="dot ${x.sev === 'info' ? 'info' : x.sev}"></i><span>${esc(x.text)}</span></li>`).join('')}</ul>` : '';
   const other = [v.guide && act('read/' + v.guide.id, v.guide.name, ''), v.read && act('read/' + v.read.id, v.read.name, '')].filter(Boolean).join('');
   return { t: v.name, h: (oops || c.e ? `<p class="oops" role="alert">${esc(oops || c.e)}</p>` : '') + lead(`${v.what}.`) +
     (n ? `<div data-key="note"><p class="lead${n.ok ? '' : ' oops'}">${esc(n.say)}</p>${n.next ? `<button type="button" class="do" style="margin-top:10px" data-go="start:${n.next}">Open it</button>` : ''}</div>` : '') + says +
-    ((v.part || v.kind === 'deb') && noPassword() ? note('Adding it asks for a password, and this Pi has none yet.') + '<button type="button" class="do" data-key="nopw" data-go="password">Choose a password first</button>' : '') +
-    (v.part ? act(`part/${v.id}/${v.stamp}`, `Add ${v.part.name}`) : '') +
+    (wait ? note('Your Pi has no password yet. Choose one before you run something you downloaded, so that no program can take over the whole Pi.') + '<button type="button" class="do" data-key="nopw" data-go="password">Choose a password first</button>' : '') +
+    (v.part && !wait ? act(`part/${v.id}/${v.stamp}`, `Add ${v.part.name}`) : '') +
     (v.choices.length ? `<div data-key="which"><h2>Which one?</h2><div class="dls">${v.choices.map(x => `<button type="button" class="dl" data-key="${x.id}" data-go="start:${x.id}">${tag(x.what.includes('Python') ? 'py' : x.what.includes('script') ? 'sh' : x.what.includes('web') ? 'html' : 'jar')}<b>${esc(x.name)}</b><p>${esc(x.what)}</p></button>`).join('')}</div></div>` : '') +
-    (v.on ? `<div class="pair" data-key="on">${act('show/' + v.id, 'Show', '')}${act('stop/' + v.id, 'Stop', '')}</div>` : v.busy ? note('Unpacking') : go && !n?.next ? act(`run/${v.id}/${v.stamp}`, go, v.part || risky ? 'do stop' : 'do') : '') +
+    (v.on ? `<div class="pair" data-key="on">${act('show/' + v.id, 'Show', '')}${act('stop/' + v.id, 'Stop', '')}</div>` : v.busy ? note('Unpacking') : go && !n?.next && !wait ? act(`run/${v.id}/${v.stamp}`, go, v.part || risky ? 'do stop' : 'do') : '') +
     (v.trust && !v.on ? note('Only run it if you trust where it came from. Berry Alive reads it to help you, but cannot tell if it is safe.') : '') + (other ? `<div class="pair" data-key="other">${other}</div>` : '') };
 }
 

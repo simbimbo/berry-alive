@@ -128,7 +128,7 @@ class Demo:
             def run(self, *c, say=None):
                 if c[0] == 'chpasswd': self.new = False
                 return True, ''
-        return firststart.serve(Card(), path)
+        return firststart.serve(Card(), path, None)
 
     def store(self):
         """The app store, with a library in which nothing is real."""

@@ -72,8 +72,6 @@ echo "== Berry Alive $VERSION"
 mkdir "$R/tmp/berry-alive"
 tar -C "$SRC" --exclude=.git --exclude=state --exclude=__pycache__ --exclude='*.local.md' -c . | tar -C "$R/tmp/berry-alive" --no-same-owner -x
 chroot "$R" /usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C.UTF-8 SUDO_USER=$OWNER /bin/sh /tmp/berry-alive/install.sh --store --updates --card
-cp "$SRC/install/berry-alive-kiosk" "$R/usr/local/bin/"; chmod 755 "$R/usr/local/bin/berry-alive-kiosk"
-cp "$SRC/install/berry-alive-kiosk.desktop" "$R/etc/xdg/autostart/berry-alive.desktop"
 
 echo "== Looking it over"
 bad=; no() { echo "  WRONG: $1"; bad=1; }
@@ -92,6 +90,7 @@ for u in berry-alive berry-alive-screen berry-alive-store berry-alive-update ber
 grep -q "^autologin-user=$OWNER" "$R/etc/lightdm/lightdm.conf" || no "the desktop does not open by itself"
 [ -x "$R/usr/bin/chromium" ] || no "there is no browser"
 for f in tuxpaint frozen-bubble; do [ -e "$R/usr/share/applications/$f.desktop" ] || no "$f is not there"; done
+[ -x "$R/usr/local/bin/berry-alive-kiosk" ] && [ -e "$R/etc/xdg/autostart/berry-alive.desktop" ] || no "Berry Alive does not open by itself"
 grep -qw resize "$R/boot/firmware/cmdline.txt" || no "it would not grow to fill the card"
 [ -z "$bad" ] || fail "This card is not safe to give away."
 echo "  Good."

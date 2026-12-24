@@ -1,8 +1,9 @@
 #!/bin/sh
-# Opens Berry Alive full screen when the desktop starts. Only on a ready-made card (tools/make-card.sh).
+# Opens Berry Alive full screen when the desktop starts. Only on a ready-made card (install.sh --card).
 # For the plain desktop instead: sudo rm /etc/xdg/autostart/berry-alive.desktop
+BERRY_PORT=3141; [ ! -r /etc/default/berry-alive ] || . /etc/default/berry-alive
 i=0
-until python3 -c 'import urllib.request; urllib.request.urlopen("http://127.0.0.1:3141/api/state", timeout=2)' 2>/dev/null; do
+until python3 -c 'import sys, urllib.request; urllib.request.urlopen("http://127.0.0.1:%s/api/state" % sys.argv[1], timeout=2)' "$BERRY_PORT" 2>/dev/null; do
   i=$((i + 1)); [ $i -lt 90 ] || break; sleep 1
 done
-exec chromium --kiosk "--app=http://localhost:3141/?kiosk" "--user-data-dir=$HOME/.config/berry-alive-kiosk" --password-store=basic --no-first-run --disable-session-crashed-bubble --touch-events=enabled
+exec chromium --kiosk "--app=http://localhost:$BERRY_PORT/?kiosk" "--user-data-dir=$HOME/.config/berry-alive-kiosk" --password-store=basic --no-first-run --disable-session-crashed-bubble --touch-events=enabled

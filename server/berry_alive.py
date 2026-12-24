@@ -937,6 +937,12 @@ class Web(BaseHTTPRequestHandler):
         r = self.pass_on({'op': op, 'id': i}, FIRST, 70)
         self.send(r, code=409 if 'error' in r else 200)
 
+    def run_first(self, i):
+        """On a ready-made card without a password, a program could choose that password itself and then change anything on the Pi. So nothing that was downloaded runs before the person has chosen it."""
+        if not os.path.exists(FIRST) or not self.on_the_pi() or self.pass_on({'op': 'state'}, FIRST, 70).get('fresh') is False: return
+        look = self.ask_desktop('shelf', i, raw=True, what='look')
+        if look.get('trust') or look.get('part') or look.get('kind') == 'deb': return 'Choose a password for this Pi first. Without one, a program could take over the whole Pi.'
+
     def busy(self):
         """Something is being installed, so this is no time to turn off or to start another installation."""
         if os.path.exists(APPSTORE) and (self.pass_on({'op': 'state'}, APPSTORE, 60).get('job') or {}).get('step') in ('put', 'out'): return 'An app is being installed or removed right now. Wait until that is done.'
@@ -1004,7 +1010,8 @@ class Web(BaseHTTPRequestHandler):
         if self.path.startswith('/api/apps/') and not LOOK_ONLY:
             m = re.fullmatch(r'/api/apps/(start|stop|show|read|run|part|web)/([\w]{1,20})(?:/([0-9a-f]{12}))?', self.path)
             if not m or m[1] == 'web' and int(m[2] if m[2].isdigit() else -1) not in [x['port'] for x in sites()]: return self.send({'error': 'Bad request.'}, code=400)
-            return self.ask_desktop('shelf', m[2], what=m[1], stamp=m[3])
+            no = self.run_first(m[2]) if m[1] in ('run', 'part') else None
+            return self.send({'error': no}, code=409) if no else self.ask_desktop('shelf', m[2], what=m[1], stamp=m[3])
         if self.path.startswith('/api/store/') and not LOOK_ONLY:
             n = self.headers.get('Content-Length') or ''
             try: body = json.loads(self.rfile.read(int(n))) if n.isdigit() and int(n) < 300 else None
