@@ -2,6 +2,7 @@
 import { esc, post, bytes, bps, n0, big, dur, ago, clock, day, clamp, get } from './lib.js';
 import { chart, FMT, D } from './chart.js';
 import { storePage, getPage, leaveStore } from './store.js';
+import { wifiPage, offPage, hiPage, leaveHome } from './home.js';
 import { V, N, pinState, stats, usbDevs, ssds, storeFill } from './scene.js';
 
 FMT.bps = bps;
@@ -26,7 +27,7 @@ const SEVS = { bad: 'Problem', warn: 'Worth fixing', info: 'Good to know', ok: '
 export const cache = {}; let refresh = () => { };
 export const onData = f => { refresh = f; };
 export const redraw = () => refresh();
-export const drop = () => { oops = ''; leaveStore(); for (const k in cache) if (/^(proc|app|look)/.test(k)) delete cache[k]; };
+export const drop = () => { oops = ''; leaveStore(); leaveHome(); for (const k in cache) if (/^(proc|app|look)/.test(k)) delete cache[k]; };
 export const live = (k, u, every = 4000) => { const c = cache[k] ||= { t: 0 }; if (Date.now() - c.t > every && !c.busy) { c.busy = 1; get(u).then(v => { c.v = v; c.e = null; }, e => { c.e = e.message; }).finally(() => { c.t = Date.now(); c.busy = 0; refresh(); }); } return c; };
 const lately = t => { const e = (live('ev', 'api/events').v || []).filter(x => t.includes(x.tgt.split(':')[0])).slice(-6).reverse(); return rows('Lately', e.map(x => ({ id: 'e' + x.id, k: x.text, v: ago(x.t), dot: x.sev }))); };
 
@@ -111,11 +112,12 @@ function appsPage() {
   const open = [...v.apps, ...v.files].filter(x => x.on).concat(v.else), bad = v.apps.find(a => a.note && !a.note.ok);
   return { t, h: (oops ? `<p class="oops" role="alert">${esc(oops)}</p>` : '') + (v.store ? '<button type="button" class="do shop" data-key="shop" data-go="store">Get more apps</button>' : '') + (bad ? `<p class="oops" data-key="bad">${esc(bad.name)}: ${esc(bad.note.say)}</p>` : '') +
     sect('Running now', open.map(x => `<div class="dl on" data-key="r${x.id}">${x.kind ? tag(x.kind) : x.icon ? `<img class="tag" style="background:none" src="api/apps/icon/${x.id}" alt="">` : tag('html')}<b>${esc(x.name)}</b><div class="pair">${act((x.kind ? 'show/' : x.group ? 'start/' : 'show/') + x.id, 'Show', '')}${act('stop/' + x.id, 'Stop', '')}</div></div>`).join(''), 'dls') +
+    sect('Apps', v.apps.filter(a => a.group !== 'Settings').map(tile).join(''), 'tiles') +
     (() => {                                              // the example comes last, and stays when there is nothing else
       const mine = v.files.filter(f => f.t), ex = v.files.filter(f => !f.t), all = MORE.has('files') || mine.length <= 5;
       return sect('Your downloads', (all ? mine : mine.slice(0, 5)).concat(ex).map(file).join('') + (all ? '' : `<button type="button" class="dl" data-key="more" data-more="files"><i class="tag" style="font-style:normal">+</i><b>Show all ${mine.length}</b><p>Older downloads</p></button>`), 'dls') + (mine.length ? '' : note('Download something on this Pi, and it shows up here with what it is and how to start it.'));
     })() +
-    sites + sect('Apps', v.apps.filter(a => a.group !== 'Settings').map(tile).join(''), 'tiles') + sect('Settings', v.apps.filter(a => a.group === 'Settings').map(tile).join(''), 'tiles') };
+    sites + sect('Settings', v.apps.filter(a => a.group === 'Settings').map(tile).join(''), 'tiles') };
 }
 const MORE = new Set(); export const more = k => { MORE.add(k); refresh(); };
 function startPage(s, id) {
@@ -186,8 +188,8 @@ const pages = {
   eth: s => { const e = s.net.eth || {}; return { t: 'Ethernet', h: lead(e.up ? 'Connected by cable.' : 'No cable plugged in.') + (e.up ? past(s) + nums([rateNum(e.rx, 'coming in'), rateNum(e.tx, 'going out'), e.mbps > 0 && [e.mbps, 'Mb/s', 'link speed']]) + span() + inOut('Traffic', 'eth_rx', 'eth_tx', ['In', 'Out'], ['net', 'compute']) + (e.rxt != null ? rows('Since the Pi started', [{ k: 'Moved', v: `${bytes(e.rxt)} in, ${bytes(e.txt)} out` }, { k: 'Dropped or failed packets', v: big(e.err), src: '/proc/net/dev' }]) : '') : '') }; },
   listen: s => ({ t: 'What answers on this Pi', h: lead('Programs that other machines can connect to, by port number.') + rows('', (s.conn?.listen || []).map(p => ({ k: PORTS[p] || (p === +location.port ? 'Berry Alive' : 'Port ' + p), v: 'port ' + p, src: '/proc/net/tcp' })), 'Nothing.') + note('Programs that only talk within the Pi are left out.') }),
   screen: s => ({ t: 'Screen', h: rows('', (V.live?.screens || []).map(x => ({ k: x.port, v: x.mode.replace('x', ' × '), src: '/sys/class/drm' }))) + (s.gpu ? nums([[n0(s.gpu.busy), '%', 'graphics busy'], [n0(s.gpu.jobs), '/s', 'drawing jobs']]) + span() + chart({ title: 'Graphics load', m: ['gpu'], unit: '%', max: 100 }) : note('This model does not report how busy its graphics are.')) }),
-  insights: s => { const g = {}; (s.ins || []).forEach((i, n) => (g[i.sev] ||= []).push([i, n])); return { t: 'What stands out', h: (s.ins?.length ? '' : lead('Nothing. Everything looks good.')) + ['bad', 'warn', 'info'].filter(k => g[k]).map(k => rows(SEVS[k], g[k].map(([i, n]) => ({ id: i.title, k: i.title, s: i.why, dot: k, go: 'insight:' + n })))).join('') + rows('', [V.live?.check && { k: 'Give it a check-up', go: 'checkup' }, { k: 'Everything that happened', go: 'events' }]) + note('Checked every 5 seconds.') }; },
-  checkup: checkupPage, bluetooth: bluetoothPage, apps: appsPage, store: storePage,
+  insights: s => { const g = {}; (s.ins || []).forEach((i, n) => (g[i.sev] ||= []).push([i, n])); return { t: 'How is my Pi?', h: (s.ins?.length ? '' : lead('It is fine. Nothing needs your attention.')) + ['bad', 'warn', 'info'].filter(k => g[k]).map(k => rows(SEVS[k], g[k].map(([i, n]) => ({ id: i.title, k: i.title, s: i.why, dot: k, go: 'insight:' + n })))).join('') + rows('', [V.live?.check && { k: 'Give it a check-up', go: 'checkup' }, { k: 'Everything that happened', go: 'events' }]) + note('Checked every 5 seconds.') }; },
+  checkup: checkupPage, bluetooth: bluetoothPage, apps: appsPage, store: storePage, wifi: wifiPage, off: offPage,
   events: () => { const c = live('ev', 'api/events'); let d = ''; return { t: 'What happened', h: c.v ? c.v.slice().reverse().map(e => { const x = day(e.t), h = x !== d ? `<h2 data-key="${x}" style="margin-top:14px">${x}</h2>` : ''; d = x; return h + `<ul class="rows" data-key="e${e.id}">${row({ k: e.text, v: clock(e.t), dot: e.sev, s: e.raw, go: exists(e.tgt) ? e.tgt : '' })}</ul>`; }).join('') : note('Loading') }; },
   crashing: s => ({ t: 'Crashing services', h: lead('These start, fail and start again.') + rows('', Object.entries(s.crash || {}).map(([k, v]) => ({ k, v: big(v.n) + ' restarts', s: `Last try ${ago(v.t)}`, dot: 'warn', src: 'the restart counter in the system journal' }))) + note('To see why, run this on the Pi: journalctl -u NAME -n 50') }),
   services: () => { const c = live('svc', 'api/services', 8000); return { t: 'Background services', h: c.v ? rows('', c.v.map(x => ({ id: x.n, k: x.n, v: x.ok ? dur(x.cpu_s) + ' work' : 'Failed', s: x.d + (x.rs ? `. Restarted ${x.rs} times` : ''), dot: x.ok ? 'ok' : 'bad', go: x.pid ? 'proc:' + x.pid : '' })), 'None.') : note('Loading') }; },
@@ -198,6 +200,7 @@ const ssd = (s, i) => { const n = ssds(V.live)[i]; return drive(s, n, N['ssd' + 
 
 /* pages that take an argument */
 const args = {
+  hi: hiPage,
   start: startPage, get: getPage,
   dev: (s, id) => { const u = V.live?.usb.find(x => x.id === id); if (!u) return { t: 'USB device', h: lead('It has been unplugged.') }; const f = u.disk && s.disk?.[u.disk]; return { t: u.name, h: lead(u.what + (u.urbs >= 1 ? ', in use right now.' : ', quiet right now.')) + past(s) + (s.past ? '' : nums([f && rateNum(f.r, 'reading'), f && rateNum(f.w, 'writing'), !f && [n0(u.urbs), '/s', 'transfers'], [...speed(u.mbps).split(' '), 'connection'], [u.ma, 'mA', 'may draw up to']])) + (u.disk ? span() + inOut('Reading and writing, all USB drives', 'usb_r', 'usb_w') + parts(s, u.disk) : '') + rows('Details', [{ k: 'Port', v: u.id }, { k: 'Maker and product code', v: u.vid, src: '/sys/bus/usb/devices/' + u.id }]) }; },
   app: (s, n) => { if (V.live?.demo) { const e = V.live.berry.find(x => x.n === n) || {}; return { t: n, h: nums([[n0(e.cpu, 1), '%', 'of one core'], [...mem(e.mb).split(' '), 'memory'], [e.c, '', e.c > 1 ? 'processes' : 'process']]) }; } const c = live('app' + n, 'api/app?n=' + encodeURIComponent(n), 2000), a = c.v; if (c.e) return { t: n, h: lead(c.e) }; if (!a) return { t: n, h: note('Loading') }; return { t: n === 'Kernel' ? 'Linux kernel' : n, h: (n === 'Kernel' ? lead('The tasks Linux runs for itself.') : '') + nums([[n0(a.cpu, 1), '%', 'of one core'], a.mb >= 1 && [...mem(a.mb).split(' '), 'memory'], [a.n, '', a.n > 1 ? 'processes' : 'process']]) + rows('Processes', a.ps.map(p => ({ id: 'p' + p.pid, k: p.name, v: n0(p.cpu, 1) + '%', s: `${p.mb >= 1 ? mem(p.mb) + ', ' : ''}run by ${p.user}`, bar: p.cpu, c: 'berry', go: 'proc:' + p.pid }))) }; },

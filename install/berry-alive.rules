@@ -1,0 +1,9 @@
+// Optional (install.sh --screen). Lets @OWNER@ join Wi-Fi networks and turn this Pi off from Berry Alive on its own screen,
+// without typing a password. Nothing else.
+polkit.addRule(function(action, subject) {
+    var may = ["org.freedesktop.login1.power-off", "org.freedesktop.login1.power-off-multiple-sessions",
+               "org.freedesktop.login1.reboot", "org.freedesktop.login1.reboot-multiple-sessions",
+               "org.freedesktop.NetworkManager.network-control", "org.freedesktop.NetworkManager.settings.modify.system",
+               "org.freedesktop.NetworkManager.enable-disable-wifi", "org.freedesktop.NetworkManager.wifi.scan"];
+    if (subject.user == "@OWNER@" && may.indexOf(action.id) >= 0) return polkit.Result.YES;
+});

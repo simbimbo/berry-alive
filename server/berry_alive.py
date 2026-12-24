@@ -685,7 +685,10 @@ def insights():
         many = len(idle) > 1
         add('info', f'{len(idle)} SSDs are fitted but not in use' if many else 'An SSD is fitted but not in use', f"No part of {'them' if many else 'it'} is mounted, so the Pi stores nothing there.", 'Partition tables of ' + ' and '.join(f"{n} ({gb(store[n]['size'])})" for n in idle), 'ssd0')
     fl = pw.get('flags')
-    if fl: add('bad' if fl & 0xF else 'warn', 'The Pi is being slowed down now' if fl & 0xF else 'The Pi was slowed down since it started', 'Causes: ' + ', '.join(n for b, n in CAUSES if fl >> b & 1) + '. ' + ('A stronger power supply or a shorter cable usually fixes low voltage.' if fl & 0x10001 else 'Better cooling usually fixes this.'), f'Throttle flags 0x{fl:x}', 'psu')
+    if fl:
+        seen, weak = 'Throttle flags 0x%x: %s' % (fl, ', '.join(n for b, n in CAUSES if fl >> b & 1)), fl & 0x10001
+        if fl & 0xF: add('bad', 'The Pi is not getting enough power' if fl & 1 else 'The Pi is slowing itself down to stay cool', 'It runs slower to protect itself. Use the power supply made for this Pi, with its own short cable.' if fl & 1 else 'Give it more air, a heatsink or a fan.', seen, 'psu' if fl & 1 else 'soc')
+        else: add('warn', 'The power dipped for a moment' if weak else 'The Pi got too warm for a moment', 'It is fine now. This was some time since the Pi started. ' + ('If it keeps coming back, use the power supply made for this Pi, with its own short cable.' if weak else 'If it keeps coming back, give it more air, a heatsink or a fan.'), seen, 'psu' if weak else 'soc')
     v, rating = pw.get('vin'), SLOW.get('rating')
     if v and v < 4.75 and not (fl or 0) & 1: add('warn', f'Supply voltage is low: {v:.2f} V', 'Below about 4.63 V the Pi reports low voltage. Check the power supply and cable.', 'Power chip, EXT5V reading', 'psu')
     if rating and rating < 5000: add('info', f'The power supply offers {rating / 1000:g} A', 'This Pi works best with 5 A. With less, it limits USB devices to 0.6 A in total unless you change that setting.', 'What the supply told the Pi at start', 'psu')
@@ -883,6 +886,7 @@ class Web(BaseHTTPRequestHandler):
         """The Pi's own terminal app, starting things, and pairing a keyboard or mouse. Only for a visitor on the Pi itself."""
         if not self.on_the_pi(): return self.send({'error': "This only works on the Pi's own screen."}, code=403)
         if SHELF and op == 'shelf': r = SHELF.do(more['what'], mac, more.get('stamp'))        # the demo
+        elif SHELF and op in ('wifi', 'power'): r = SHELF.everyday(op, more)
         else: r = self.pass_on({'op': op, 'id': mac, **more})
         return r if raw else self.send(r, code=409 if 'error' in r else 200)
 
@@ -959,6 +963,15 @@ class Web(BaseHTTPRequestHandler):
             op, _, mac = self.path[15:].partition('/')
             if op not in ('look', 'pair', 'connect', 'forget') or not re.fullmatch(r'(?:[0-9A-F]{2}(?::[0-9A-F]{2}){5})?', mac): return self.send({'error': 'Bad request.'}, code=400)
             return self.ask_desktop(op, mac or None)
+        if self.path.startswith(('/api/wifi/', '/api/power/')) and not LOOK_ONLY:
+            kind, _, what = self.path[5:].partition('/')
+            n = self.headers.get('Content-Length') or '0'
+            try: body = json.loads(self.rfile.read(int(n))) if n.isdigit() and 0 < int(n) < 800 else {}
+            except (ValueError, OSError): body = None
+            if not isinstance(body, dict) or what not in (('on', 'join', 'done') if kind == 'wifi' else ('off', 'restart')): return self.send({'error': 'Bad request.'}, code=400)
+            if kind == 'power' and self.on_the_pi() and os.path.exists(APPSTORE) and ((self.pass_on({'op': 'state'}, APPSTORE, 60).get('job') or {}).get('step') in ('put', 'out')):
+                return self.send({'error': 'An app is being installed or removed right now. Wait until that is done.'}, code=409)
+            return self.ask_desktop(kind, what=what, **({'name': body.get('name'), 'password': body.get('password')} if what == 'join' else {}))
         if self.path.startswith('/api/apps/') and not LOOK_ONLY:
             m = re.fullmatch(r'/api/apps/(start|stop|show|read|run|part|web)/([\w]{1,20})(?:/([0-9a-f]{12}))?', self.path)
             if not m or m[1] == 'web' and int(m[2] if m[2].isdigit() else -1) not in [x['port'] for x in sites()]: return self.send({'error': 'Bad request.'}, code=400)
@@ -999,6 +1012,7 @@ class Web(BaseHTTPRequestHandler):
         if path == '/api/store' and not LOOK_ONLY: return self.ask_store({'op': 'state'})
         if path.startswith('/api/store/look/') and not LOOK_ONLY: return self.ask_store({'op': 'look', 'id': path[16:]})
         if path == '/api/bluetooth' and not LOOK_ONLY: return self.ask_desktop('state')
+        if path == '/api/wifi' and not LOOK_ONLY: return self.ask_desktop('wifi')
         if path == '/api/terminal': return self.send({'error': 'This Pi is set to look only.'}) if LOOK_ONLY else self.send({'desktop': True}) if self.on_the_pi() and not SHELF and os.path.exists(DESKTOP) else self.ask_terminal('hello')
         if path == '/api/checkups': return self.send(CHECK.past if CHECK else [])
         if path == '/api/services': return self.send(SLOW.get('svc') or [])

@@ -10,6 +10,12 @@ Berry Alive draws the Pi it runs on, live, in your browser. Data moves along the
 
 **Nothing moves unless a reading is behind it.** If a dot travels from the USB port to the processor, that is USB traffic.
 
+## Start at home
+
+The first screen is for everyone. The berry says how the Pi is doing, and next to it are a few big buttons. On the Pi's own screen, with `--screen`, a short welcome says hello, helps you get online and suggests a first app. From there you can open apps, join a **Wi-Fi** network by touch, add a wireless keyboard or mouse, and **turn the Pi off** safely.
+
+**Look inside** opens the live picture, with the timeline, the check-up and, if you turned it on, the terminal. **Home** brings you back. A phone or computer remembers which of the two you like. The Pi's own screen always starts at home, unless you add `?inside` to the address.
+
 ## Give it a check-up
 
 Is it the power supply, the heat, the card or the Wi-Fi? Press **Check-up** and the Pi finds out. For about a minute it really works: it writes and reads a test file, sends messages to the router and runs every core at full effort, while you watch it happen on the board. Then it tells you in plain words what to fix.
@@ -52,7 +58,7 @@ It needs a Pi with a screen and a desktop. There is no code: anyone who can touc
 
 ## Add apps from the store
 
-New to the Pi and want something to do with it? Tap **Apps**, then **Get more apps** on the Pi's own screen. Pick one, see how big it is, and press Install. When it is ready there is an Open button, and later Update and Remove.
+New to the Pi and want something to do with it? Tap **Get new apps** on the Pi's own screen. Pick one, see how big it is, and press Install. When it is ready there is an Open button, and later Update and Remove.
 
 It is **off** until you turn it on at the Pi. This also turns on `--screen`:
 
@@ -60,7 +66,8 @@ It is **off** until you turn it on at the Pi. This also turns on `--screen`:
 sudo ./install.sh --store
 ```
 
-- The list is short on purpose: 15 free apps, from Scratch and Tux Paint to LibreOffice and Kodi. The store can add nothing else. The list is in `server/store.py`.
+- The list is short on purpose: 16 free apps, from Scratch and Tux Paint to LibreOffice and Kodi. The store can add nothing else. The list is one file, [`store/apps.json`](store/apps.json), and it comes with Berry Alive.
+- Once a day, when someone looks at the store, it asks `appalogue.com` if there is a newer list, so new apps show up without an update. We host only the list, never the apps. A list from there can only add names from the library your Pi already uses. It cannot change the apps that came with Berry Alive, or remove software that was there before. Without an answer, the store works with the list it has.
 - Everything comes from the software library your Pi already uses (`apt`), so the apps get the same security updates.
 - The first time, you choose a PIN of four digits. It is needed to add, update or remove something. After five wrong tries it waits. Forgot it? `sudo ./install.sh --store --new-pin`, plus any other options you use.
 - It never removes other software to make an app fit, stops before the memory card gets full, and takes away only what it added itself. What you made with an app stays.
@@ -110,7 +117,7 @@ Two things are only on the Pi's own screen unless you say otherwise. For the ter
 | `--port 8000` | Uses another port |
 | `--folders` | Also measures private folders, so you can see what is filling the disk |
 | `--allow 100.64.0.0/10` | Also answers another network, such as a VPN |
-| `--screen` | On the Pi's own screen: start apps and downloads, open the real terminal app, and pair a Bluetooth keyboard or mouse. No code |
+| `--screen` | On the Pi's own screen: start apps and downloads, join Wi-Fi, pair a Bluetooth keyboard or mouse, open the real terminal app, and turn the Pi off. No code |
 | `--store` | The same, and an app store with a fixed list, behind a PIN |
 | `--new-pin` | With `--store`: forgets the PIN, so a new one can be chosen |
 | `--terminal` | Turns on the terminal, on the Pi's own screen. Add `network` for other devices too |
@@ -126,7 +133,7 @@ To update, run `git pull` and then `sudo ./install.sh` again with the same optio
 - **Tap the berry**, then a bead, to see that program and its processes.
 - **Drag the timeline** at the bottom to rewind the whole picture. It keeps ten-second readings for two days and five-minute readings for a month.
 - **Plug something in.** It appears with its own cable.
-- **Give it a screen.** On a display attached to the Pi, run `chromium --kiosk 'http://localhost:3141/?kiosk'`.
+- **Give it a screen.** On a display attached to the Pi, run `chromium --kiosk 'http://localhost:3141/?kiosk'`. No Chromium on your Pi? `sudo apt install chromium`.
 
 ## What each model can show
 
@@ -144,12 +151,13 @@ So far it has only been tested on a real **Raspberry Pi 5**. The other drawings 
 
 ## Privacy and safety
 
-- It has no accounts, no tracking and no cloud. The service is blocked from reaching the internet.
+- It has no accounts, no tracking and no cloud. The service that shows the page is blocked from reaching the internet. The app store, if you turn it on, downloads apps and asks for a newer list as described above. Nothing about you or your Pi is sent along.
 - It only answers private network addresses. **Anyone on your network can open the page**, and there is no password. They can see program names, connected devices, the Wi-Fi network's name and which ports are open. Don't install it on a network you don't trust.
 - It never shows the arguments of a command, the contents of a file or people's account names.
 - The check-up is the only thing a visitor can start without a code, and anyone on your network can start it. It changes no settings. It writes one 64 MB test file and deletes it, runs one at a time, rests in between, and stops early if the processor reaches 82 °C. Other programs go first while it runs. `--look-only` leaves it out.
 - Only pins you have named at the Pi can be switched. With `--network`, anyone on your network can switch them, without a code. The names are visible on the page. A pin that a driver or another program holds is left alone, as far as the system can tell.
 - The terminal is off unless you turn it on. It is a separate program that runs as you and checks the code itself. Five wrong codes make it pause, and each one after that makes it pause longer. **The page is not encrypted**, so with `--terminal network` someone who can listen in on your network could read the code and what you type. Only use that on a network you trust, and never open it to the internet. Opening it, or trying a wrong code, shows up in the list of what happened.
+- `--screen` also lets your account join Wi-Fi networks and turn the Pi off without a password, through one small rule in `/etc/polkit-1/rules.d`. A Wi-Fi password goes straight to the Pi's own network settings. It is never part of a command, a recording or a log.
 - Other web pages cannot start anything behind your back. The server only accepts these requests from its own page.
 - It runs as a throwaway system account that can write only to its own recordings.
 - `--folders` adds a second small service that can read folder sizes everywhere but has no network access. With it, folder names inside home folders become visible on the page. Folders for keys and passwords stay hidden.
@@ -172,13 +180,15 @@ Demo mode shows made-up readings, so you can work on the page without a Pi. The 
 | `server/workout.py` | The hard work one core does during a check-up |
 | `server/pins.py` | Live pins, and the `berry-pin` command |
 | `server/launch.py`, `server/windows.py` | Finds and explains what can be started, and places its windows |
-| `server/store.py` | The app store: the list of apps, the PIN, and installing them |
+| `server/store.py`, `store/apps.json` | The app store: the PIN and installing, and the list of apps |
+| `server/everyday.py` | Joining Wi-Fi, and turning the Pi off |
 | `examples/` | Small programs to start and to change |
 | `server/desktop.py`, `server/bluetooth.py` | For hands on the Pi's own screen: the real terminal app, and pairing a keyboard or mouse |
 | `server/terminal.py` | The terminal: the code and the shell |
 | `server/demo.py` | Made-up readings |
 | `web/scene.js` | The picture. Board layouts are at the top, in millimetres |
 | `web/term.js`, `web/vt.js` | The terminal window, and the screen inside it |
+| `web/home.js` | The home screen, the welcome, Wi-Fi and turning off |
 | `web/pages.js` | The details panel, one function per page |
 | `web/main.js` | Moving around, the timeline |
 

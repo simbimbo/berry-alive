@@ -19,6 +19,7 @@ import bluetooth  # noqa: E402
 import checkup  # noqa: E402
 import demo  # noqa: E402
 import desktop  # noqa: E402
+import everyday  # noqa: E402
 import launch  # noqa: E402
 import pins  # noqa: E402
 import store  # noqa: E402
@@ -456,6 +457,62 @@ class StartingThings(unittest.TestCase):
         finally: ba.SHELF = was
 
 
+class Everyday(unittest.TestCase):
+    class Air:
+        """Stands in for NetworkManager's tool."""
+        def __init__(self): self.did, self.fail, self.profiles = [], '', ['1:802-11-wireless:Home']
+        def __call__(self, *c, wait=0, say=None):
+            self.did.append((c, say))
+            if 'permissions' in c: return True, 'org.freedesktop.NetworkManager.network-control:yes\norg.freedesktop.NetworkManager.settings.modify.system:yes\n'
+            if 'TYPE,STATE' in c: return True, 'wifi:connected\nethernet:unavailable\n'
+            if 'radio' in c: return True, 'enabled\n'
+            if 'CONNECTIVITY' in c: return True, 'full\n'
+            if 'NAME,TYPE' in c: return True, 'Home:802-11-wireless\n'
+            if 'UUID,TYPE' in c or 'UUID,TYPE,NAME' in c: return True, '\n'.join(self.profiles)
+            if 'list' in c: return True, '*:Home:60:WPA2\n :Home:90:WPA2\n :A\\:B:40:WPA2\n :Work:50:WPA2 802.1X\n ::70:WPA2\n :-x:70:WPA2\n'
+            if 'connect' in c and self.fail:
+                self.profiles.append('2:802-11-wireless:A:B'.replace('A:B', 'A\\:B'))
+                return False, self.fail
+            return True, ''
+
+    def setUp(self):
+        self.air = self.Air()
+        self.wifi = everyday.Wifi(self.air)
+        self.wifi.look()
+
+    def join(self, *a):
+        r = self.wifi.join(*a)
+        for _ in range(200):
+            if 'error' in r or self.wifi.job['done']: break
+            time.sleep(.01)
+        return r
+
+    def test_the_list_is_short_and_clear(self):
+        self.assertEqual([(n['name'], n['on'], n['signal']) for n in self.wifi.nets['nets']], [('Home', True, 60), ('Work', False, 50), ('A:B', False, 40)])
+
+    def test_a_password_is_never_in_a_command(self):
+        self.join('A:B', 'topsecret1')
+        self.assertTrue(self.wifi.job['ok'])
+        self.assertFalse([c for c, _ in self.air.did if any('topsecret1' in x for x in c)])
+        self.assertIn('topsecret1\n', [s for _, s in self.air.did])
+        self.assertNotIn('topsecret1', json.dumps(self.wifi.state()))
+
+    def test_a_wrong_password_leaves_nothing_behind(self):
+        self.air.fail = 'Error: Connection activation failed: Secrets were required, but not provided.'
+        self.join('A:B', 'wrong-one')
+        self.assertIn('password did not work', self.wifi.job['say'])
+        self.assertEqual([c for c, _ in self.air.did if 'delete' in c], [('nmcli', 'connection', 'delete', 'uuid', '2')])
+
+    def test_what_is_refused(self):
+        for a, say in ((('Elsewhere', 'longenough'), 'gone'), (('A:B', 'short'), '8'), (('A:B', None), 'needs a password'), (('Work', 'longenough'), 'user name'), (('A:B', 'line\nbreak1'), '8')): self.assertIn(say, self.join(*a)['error'])
+
+    def test_only_off_and_restart(self):
+        did = []
+        p = everyday.Power(lambda *c: (did.append(c), (True, 's "challenge"'))[1])
+        self.assertIn('error', p.do('off'))
+        self.assertEqual(p.do('halt; rm'), {'error': 'Bad request.'})
+
+
 class Jobs(unittest.TestCase):
     def test_working_out_a_size_is_not_installing(self):
         self.assertTrue(ba.only_asking(['apt-get', '-y', '-s', 'install', 'x']))
@@ -493,7 +550,7 @@ class AppStore(unittest.TestCase):
     def setUp(self):
         self.t = tempfile.TemporaryDirectory()
         self.lib = self.Library()
-        self.store = store.Store(self.lib, self.t.name)
+        self.store = store.Store(self.lib, self.t.name, fetch=lambda: None)
         self.key = self.ask('pin', pin='1234')['key']
 
     def tearDown(self): self.t.cleanup()
@@ -575,10 +632,40 @@ class AppStore(unittest.TestCase):
         self.assertEqual((a['new'], a['last']['say']), (False, 'Thonny is up to date.'))
 
     def test_the_list_is_sound(self):
-        self.assertEqual(len({a['id'] for a in store.APPS}), len(store.APPS))
-        for a in store.APPS:
-            self.assertRegex(a['id'], r'^[a-z]+$')
-            for p in a['packages']: self.assertRegex(p, r'^[a-z0-9][a-z0-9+.-]+$')
+        self.assertIn('scratch', store.built_in())
+
+    def listed(self, **more):
+        return json.dumps({'version': 1, 'apps': [{'id': 'chess', 'name': 'Chess', 'group': 'Games', 'say': 'Play chess.', 'packages': ['gnome-chess'], 'menu': 'chess.desktop', **more}]})
+
+    def test_the_list_from_the_website_can_only_add_plain_names(self):
+        for bad in ({'packages': ['vlc-']}, {'packages': ['vlc+']}, {'packages': ['--purge']}, {'packages': ['vlc=1']}, {'packages': ['/tmp/x.deb']}, {'packages': []}, {'packages': 'vlc'}, {'id': '../x'}, {'menu': '../x.desktop'}, {'name': '<b>'}, {'say': 'a\nb'}):
+            with self.assertRaises((ValueError, KeyError, TypeError), msg=str(bad)): store.check_list(self.listed(**bad))
+        self.store.fetch = lambda: self.listed()
+        self.store.news()
+        self.assertIn('chess', self.store.apps)
+        self.store.fetch = lambda: self.listed(id='scratch', packages=['openssh-server'])
+        self.store.news()
+        self.assertEqual(self.store.apps['scratch']['packages'], ['scratch3'])
+        self.assertNotIn('chess', self.store.apps)
+
+    def test_without_the_website_the_last_list_is_used(self):
+        self.store.fetch = lambda: self.listed()
+        self.store.news()
+        def gone(): raise OSError('no way out')
+        self.store.fetch = gone
+        self.store.news()
+        self.assertIn('chess', self.store.apps)
+        again = store.Store(self.lib, self.t.name, fetch=gone)
+        self.assertIn('chess', again.apps)
+        self.assertIn('scratch', again.apps)
+        again.write('list', 'not a list')
+        self.assertNotIn('chess', store.Store(self.lib, self.t.name, fetch=gone).apps)
+
+    def test_the_website_cannot_offer_to_remove_what_was_there(self):
+        self.lib.there['gnome-chess'] = '1'
+        self.store.fetch = lambda: self.listed()
+        self.store.news()
+        self.assertIn('before the store', self.ask('look', 'chess')['stays'])
 
     def test_another_device_cannot_use_it(self):
         class Visitor(ba.Web):

@@ -3,7 +3,7 @@
 set -eu
 
 PORT=3141 FOLDERS= ALLOW= LOOK= TERMINAL= SCREEN= STORE= NEWCODE= NEWPIN= ACTION=install
-APP=/opt/berry-alive UNITS=/etc/systemd/system CODE=/etc/berry-alive-terminal
+APP=/opt/berry-alive UNITS=/etc/systemd/system CODE=/etc/berry-alive-terminal RULES=/etc/polkit-1/rules.d/50-berry-alive.rules
 
 usage() {
   cat <<TEXT
@@ -13,8 +13,8 @@ Usage: sudo ./install.sh [options]
   --folders      also measure private folders, so you can see what fills the disk.
                  Their names become visible to everyone on your network.
   --allow NET    also answer this network, for example a VPN: --allow 100.64.0.0/10
-  --screen       for a Pi with its own screen: start apps and downloads, open the terminal app and pair a
-                 Bluetooth keyboard or mouse, all by touch. There is no code, so anyone who can touch the
+  --screen       for a Pi with its own screen: start apps and downloads, join Wi-Fi, pair a Bluetooth keyboard
+                 or mouse, open the terminal app and turn the Pi off, all by touch. There is no code, so anyone who can touch the
                  screen can use your account. Other devices cannot.
   --store        --screen, and an app store: add and remove apps from a fixed list on the Pi's own screen.
                  The first time, you choose a PIN there.
@@ -59,7 +59,7 @@ command -v systemctl >/dev/null || fail "This installer needs systemd. You can s
 if [ $ACTION = uninstall ]; then
   systemctl disable --now berry-alive.service berry-alive-terminal.service berry-alive-screen.service berry-alive-store.service berry-alive-folders.timer 2>/dev/null || true
   rm -f $UNITS/berry-alive.service $UNITS/berry-alive-terminal.service $UNITS/berry-alive-screen.service $UNITS/berry-alive-store.service $UNITS/berry-alive-folders.service $UNITS/berry-alive-folders.timer /etc/default/berry-alive
-  rm -rf $APP /run/berry-alive-folders /run/berry-alive-terminal /run/berry-alive-desktop /run/berry-alive-store /var/lib/berry-alive-store /var/cache/berry-alive-store $CODE /etc/berry-alive-pins
+  rm -rf $APP /run/berry-alive-folders /run/berry-alive-terminal /run/berry-alive-desktop /run/berry-alive-store /var/lib/berry-alive-store /var/cache/berry-alive-store $CODE /etc/berry-alive-pins $RULES
   [ ! -L /usr/local/bin/berry-pin ] || rm -f /usr/local/bin/berry-pin
   systemctl daemon-reload
   echo "Berry Alive is removed. Apps you added with its store are still there."
@@ -88,7 +88,7 @@ python3 -c 'import socket, sys; s = socket.socket(); s.setsockopt(socket.SOL_SOC
 
 rm -rf $APP.new
 mkdir -p $APP.new
-cp -R server web examples README.md LICENSE $APP.new/
+cp -R server web examples store README.md LICENSE $APP.new/
 chown -R root:root $APP.new
 chmod -R u=rwX,go=rX $APP.new
 rm -rf $APP
@@ -150,11 +150,17 @@ fi
 
 if [ -n "$SCREEN" ]; then
   sed -e "s|@OWNER@|$OWNER|" -e "s|@UID@|$(id -u "$OWNER")|" install/berry-alive-screen.service > $UNITS/berry-alive-screen.service
-  echo "On the Pi's own screen you can now also start apps, open the terminal and pair a keyboard or mouse."
+  if [ -d /etc/polkit-1/rules.d ]; then
+    sed -e "s|@OWNER@|$OWNER|" install/berry-alive.rules > $RULES
+    chmod 644 $RULES
+  fi
+  echo "On the Pi's own screen you can now also start apps, join Wi-Fi, pair a keyboard or mouse, open the terminal and turn the Pi off."
+  command -v chromium >/dev/null || command -v chromium-browser >/dev/null || command -v firefox >/dev/null ||
+    echo "This Pi has no web browser yet, and Berry Alive needs one on its own screen. To get it: sudo apt install chromium"
 elif [ -e $UNITS/berry-alive-screen.service ]; then
   echo "Starting things on the Pi's own screen is now off. To keep it, add --screen."
   systemctl disable --quiet berry-alive-screen.service 2>/dev/null || true
-  rm -f $UNITS/berry-alive-screen.service
+  rm -f $UNITS/berry-alive-screen.service $RULES
 fi
 
 if [ -n "$STORE" ]; then

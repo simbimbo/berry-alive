@@ -26,7 +26,7 @@ const BOARDS = {
 };
 
 export const V = {
-  live: null, S: null, w: 0, h: 0, d: 1, cam: { x: 0, y: 0, k: 1 }, top: 44, bot: 46, right: 0, low: 0, fly: null, sel: null, layer: null, pin: 0, bead: null, dirty: 1, tick: 1, recent: null,
+  live: null, S: null, w: 0, h: 0, d: 1, cam: { x: 0, y: 0, k: 1 }, top: 44, bot: 46, right: 0, low: 0, fly: null, sel: null, layer: null, pin: 0, bead: null, only: false, dirty: 1, tick: 1, recent: null,
 };
 
 /* Rebuilt whenever something is plugged in or removed. N holds every part that can be opened, FL every path the dots run along. */
@@ -256,12 +256,12 @@ function drawBerry(g, dt) {
   const { k } = V.cam, a = dim('compute');
   for (const q of SLOTS) { const e = Math.min(1, dt * (calm ? 60 : 4)); q.r += (q.to - q.r) * e; q.heat += (q.hto - q.heat) * e; const r = q.r; g.globalAlpha = a * (q.n ? 1 : .5); g.drawImage(q.n ? BEAD.cool : BEAD.bare, q.x - r, q.y - r, 2 * r, 2 * r); if (q.heat > .02) { g.globalAlpha = a * q.heat; g.drawImage(BEAD.hot, q.x - r, q.y - r, 2 * r, 2 * r); } }
   g.globalCompositeOperation = 'lighter'; for (const q of SLOTS) if (q.heat > .3) { g.globalAlpha = a * (q.heat - .3) * .8; const r = q.r * 2; g.drawImage(DOT.berry, q.x - r, q.y - r, 2 * r, 2 * r); } g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
-  if (k > 1.5) for (const q of SLOTS) if (q.e) { g.shadowColor = 'rgba(40,0,18,.9)'; g.shadowBlur = 4; T(g, cut(g, q.n, q.r * 1.85, 8.5), q.x, q.y + 1, 8.5, { a: 'center' }); T(g, q.e.cpu >= .1 ? q.e.cpu + '%' : '', q.x, q.y + 10, 7, { a: 'center', w: 500 }); g.shadowBlur = 0; }
+  if (k > 1.5 && !V.only) for (const q of SLOTS) if (q.e) { g.shadowColor = 'rgba(40,0,18,.9)'; g.shadowBlur = 4; T(g, cut(g, q.n, q.r * 1.85, 8.5), q.x, q.y + 1, 8.5, { a: 'center' }); T(g, q.e.cpu >= .1 ? q.e.cpu + '%' : '', q.x, q.y + 10, 7, { a: 'center', w: 500 }); g.shadowBlur = 0; }
   const s = V.bead && SLOTS.find(q => q.n === V.bead); if (s) { g.beginPath(); g.arc(s.x, s.y, s.r + 4 / k, 0, 7); g.strokeStyle = '#fff'; g.lineWidth = 3 / k; g.stroke(); }
 }
 function drawMotion(g, dt, now) {
   const { k } = V.cam, s = V.S, z = clamp(1 / Math.sqrt(k / .8), .45, 1.25); if (!s || !N.pi) return;
-  drawBerry(g, dt);
+  drawBerry(g, dt); if (V.only) return;
   g.globalCompositeOperation = 'lighter';
   for (const f of FL) {
     f.v += (f.t - f.v) * Math.min(1, dt * 2.5); if (f.v < .012) { f.v = f.t ? f.v : 0; if (!f.v) continue; }
@@ -289,8 +289,9 @@ function loop(now) {
   requestAnimationFrame(loop); if (now - last < slow - 2) return;
   const dt = Math.min(.1, (now - last) / 1000), t0 = performance.now(); last = now;
   if (V.fly) { const f = V.fly, t = clamp((now - f.t0) / f.ms, 0, 1), e = ease(t), k = Math.exp(lerp(Math.log(f.a.k), Math.log(f.b.k), e)), cx = c => c.x + V.w / 2 / c.k, cy = c => c.y + V.h / 2 / c.k, q = Math.abs(f.a.k - f.b.k) < 1e-6 ? e : (1 / f.a.k - 1 / k) / (1 / f.a.k - 1 / f.b.k); V.cam = { k, x: lerp(cx(f.a), cx(f.b), q) - V.w / 2 / k, y: lerp(cy(f.a), cy(f.b), q) - V.h / 2 / k }; if (t >= 1) { V.cam = f.b; V.fly = null; } V.dirty = 1; }
-  if (V.dirty) { set(G[0]); drawStatic(G[0]); V.dirty = 0; V.tick = 1; }
-  if (V.tick) { set(G[1]); if (N.pi) drawTick(G[1]); V.tick = 0; }
+  const solo = V.only && N.berry;                         // the home screen shows the berry by itself
+  if (V.dirty) { set(G[0]); if (solo) { G[0].save(); G[0].beginPath(); G[0].rect(...N.berry.r); G[0].clip(); } drawStatic(G[0]); if (solo) G[0].restore(); V.dirty = 0; V.tick = 1; }
+  if (V.tick) { set(G[1]); if (N.pi && !solo) drawTick(G[1]); V.tick = 0; }
   set(G[2]); drawMotion(G[2], dt, now / 1000);
   stats.n++; stats.ms += performance.now() - t0; if (now - stats.t > 2000) { stats.fps = Math.round(stats.n * 1000 / (now - stats.t)); stats.draw = +(stats.ms / stats.n).toFixed(1); stats.n = stats.ms = 0; stats.t = now; }
 }

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """What only hands on the Pi's own screen can do: open the Pi's own terminal app, with a keyboard for fingers under it, start apps
-and downloads (launch.py), and pair a Bluetooth keyboard or mouse (bluetooth.py).
+and downloads (launch.py), pair a Bluetooth keyboard or mouse (bluetooth.py), join a Wi-Fi network and turn the Pi off (everyday.py).
 
 Runs as the person whose desktop is on the screen, and only if they start it. The web server passes requests on only for
 a visitor on the Pi itself. Nothing can be typed into the terminal through here.
@@ -21,6 +21,7 @@ import sys
 import threading
 import time
 
+import everyday
 import launch
 import windows
 from bluetooth import Bluetooth
@@ -42,13 +43,15 @@ def in_terminal(name, command, result):
 
 
 def serve(show, path, bt=None, shelf=None):
-    bt = bt or Bluetooth()
+    bt, wifi, power = bt or Bluetooth(), everyday.Wifi(), everyday.Power()
     class Handler(socketserver.StreamRequestHandler):
         def handle(self):
             try:
                 q = json.loads(self.rfile.readline(1000))
                 if q['op'] == 'open': r = show() or {'ok': True}
                 elif q['op'] == 'shelf': r = shelf.do(q['what'], q.get('id'), q.get('stamp'))
+                elif q['op'] == 'wifi': r = {**wifi.state(), 'off': power.can()} if q.get('what') is None else wifi.do(q)
+                elif q['op'] == 'power': r = power.do(q.get('what'))
                 else: r = bt.state() if q['op'] == 'state' else bt.do(q['op'], q.get('id'))
                 self.wfile.write(json.dumps(r).encode() + b'\n')
             except (OSError, ValueError, KeyError, TypeError, AttributeError): pass

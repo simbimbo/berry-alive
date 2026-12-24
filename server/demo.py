@@ -78,7 +78,7 @@ class Demo:
             z.writestr('robot-arm-main/README.md', 'Run main.py\n')
         for name, about, kinds, colour, sign in (('Web browser', 'Access the internet', 'Network', '#2e90d9', 'W'), ('Python for beginners', 'Write and run Python', 'Development', '#7fb832', 'Py'), ('Block builder', 'Program with blocks', 'Education', '#e3b04b', 'B'), ('Media player', 'Play music and video', 'AudioVideo', '#e0508a', '\u25b6'),
                                                  ('Calculator', 'Do sums', 'Utility', '#9a7bea', '='), ('Files', 'Look through your files', 'Utility', '#c9860f', 'F'), ('Text editor', 'Write notes', 'Utility', '#4a9d8f', 'T'), ('Pi settings', 'Change how the Pi works', 'Settings', '#7a6a8c', 'S')):
-            key = name.lower().replace(' ', '-')
+            key = 'chromium' if name == 'Web browser' else name.lower().replace(' ', '-')
             with open(os.path.join(menu, key + '.desktop'), 'w') as f: f.write(f'[Desktop Entry]\nName={name}\nComment={about}\nCategories={kinds};\nIcon={key}\nExec=sh\n')
             with open(os.path.join(icons, key + '.svg'), 'w', encoding='utf8') as f: f.write(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect x="4" y="4" width="56" height="56" rx="14" fill="{colour}"/><text x="32" y="42" font-family="sans-serif" font-size="28" font-weight="700" text-anchor="middle" fill="#fff">{sign}</text></svg>')
         class Pretend:
@@ -90,6 +90,24 @@ class Demo:
             def stop(self, i): self.on.pop(i, None)
         shelf = launch.Shelf(Pretend(), home, [menu], [icons], 'arm64')
         shelf.command = lambda path, kind: ['true']
+        import everyday
+        class Air:
+            on, known = os.environ.get('BERRY_DEMO_WIFI', 'Home'), {'Home'}
+            def run(self, *c, wait=0, say=None):
+                if 'permissions' in c: return True, ''.join(f'org.freedesktop.NetworkManager.{k}:yes\n' for k in ('network-control', 'settings.modify.system'))
+                if 'TYPE,STATE' in c: return True, 'wifi:connected\n'
+                if 'radio' in c: return True, 'enabled\n'
+                if 'CONNECTIVITY' in c: return True, 'full\n' if self.on else 'none\n'
+                if 'NAME,TYPE' in c: return True, ''.join(f'{n}:802-11-wireless\n' for n in self.known)
+                if 'list' in c: return True, ''.join(f"{'*' if n == self.on else ' '}:{n}:{s}:{k}\n" for n, s, k in (('Home', 82, 'WPA2'), ('Garden shed', 54, 'WPA2 WPA3'), ('Caf\\: open', 31, '')))
+                if c[-1] in ('Home', 'Garden shed', 'Caf: open') and ('up' in c or 'connect' in c):
+                    time.sleep(2)
+                    if say and say.strip() == 'wrongpassword': return False, 'Error: Connection activation failed: Secrets were required, but not provided.'
+                    self.on = c[-1]
+                    self.known.add(self.on)
+                return True, ''
+        wifi = everyday.Wifi(Air().run)
+        shelf.everyday = lambda op, q: {**wifi.state(), 'off': True} if op == 'wifi' and q.get('what') is None else wifi.do(q) if op == 'wifi' else {'ok': True}
         return shelf
 
     def store(self):
@@ -119,7 +137,7 @@ class Demo:
             def repair(self): pass
             def tidy(self): pass
             def unasked(self, packages): return []
-        return store.Store(Pretend(), tempfile.mkdtemp())
+        return store.Store(Pretend(), tempfile.mkdtemp(), fetch=lambda: None)
 
     def past_checkups(self):
         import checkup

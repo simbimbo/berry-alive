@@ -4,9 +4,13 @@ import * as Sc from './scene.js';
 import { D, col, paint, wire } from './chart.js';
 import { openTerm, openDesktop, closeTerm, isOpen, onMove } from './term.js';
 import { storeTap } from './store.js';
+import { home, homeTap, hiPage, welcomed, done, typing, stopTyping } from './home.js';
 import { page, exists, onData, toggleSrc, drop, more, checkup, bluetooth, launch, switchTile } from './pages.js';
 
 const { V, N } = Sc, stack = [];
+const own = new URLSearchParams(location.search), here = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
+const kept = () => { try { return localStorage.getItem('berry.view') === 'inside'; } catch { return false; } };
+let simple = !(own.has('inside') || !here && kept());                     // the Pi's own screen always starts at home, unless its address says ?inside
 let cursor = null, hours = 24, replay = null, lastEv = 0, online = false, evs = [];
 V.col = col;
 
@@ -21,19 +25,23 @@ const nodeOf = id => {
   if (k === 'checkup') { const at = V.live?.check?.step; return at === 'storage' ? nodeOf('root') : at === 'net' ? 'net' : at ? 'soc' : null; }
   return null;
 };
-const fit = () => { V.bot = $('#layers').offsetHeight ? 96 : 46; V.top = $('#switches').offsetHeight ? 118 : 44; };                    // leave room for the row of flow buttons when it is there
+const fit = () => { if (simple) { V.top = 44; V.bot = 0; return; } V.bot = $('#layers').offsetHeight ? 96 : 46; V.top = $('#switches').offsetHeight ? 118 : 44; };                    // leave room for the row of flow buttons when it is there
 function show(how) {
   const id = stack.at(-1), open = !!id, n = id && nodeOf(id);
-  const wide = /^(apps$|store$|start:|get:)/.test(id || ''); document.body.classList.toggle('open', open); document.body.classList.toggle('wide', wide); $('#insp').hidden = !open; fit();
+  const atHome = simple && !open, half = /^(checkup$|hi:1)/.test(id || ''), wide = simple ? open && !half : /^(apps$|store$|start:|get:|wifi$|off$)/.test(id || '');
+  document.body.classList.toggle('simple', simple); $('#hello').hidden = !atHome; const solo = atHome || simple && id === 'hi:1'; if (V.only !== solo) { V.only = solo; V.dirty = 1; } document.body.classList.toggle('open', open); document.body.classList.toggle('wide', wide); $('#insp').hidden = !open; fit();
   const box = $(isOpen() ? '#term' : '#insp').getBoundingClientRect(), narrow = innerWidth <= 600;
   V.right = isOpen() ? innerWidth > 1000 ? box.width : 0 : open && !narrow && !wide ? box.width : 0; V.low = open && narrow ? box.height : 0;
+  if (atHome && !isOpen()) { const b = $('#tiles').getBoundingClientRect(), h = $('#hero').offsetHeight; if (narrow) V.low = innerHeight - 44 - 150; else { V.right = b.width; V.bot = h; } }
   V.sel = n && !['pi', 'berry'].includes(n) ? n : null; V.bead = id?.startsWith('app:') ? id.slice(4) : null;
-  if (!open || !n) Sc.fly(Sc.homeCam());
+  if (V.only && N.berry) Sc.fly(Sc.frame(N.berry.r, 1.08));
+  else if (!open || !n) Sc.fly(Sc.homeCam());
   else { const r = (V.bead && Sc.beadRect(V.bead)) || N[n].r; Sc.fly(Sc.frame(r, V.bead ? 1.5 : ['pi', 'berry'].includes(n) ? 1.06 : r[2] > 180 ? 1.55 : 2.6)); }
   render(); if (how !== 'keep' && open) $('#ibody').scrollTop = 0;
 }
-export function go(id, how) { closeTerm(); if (N[id]?.page) id = N[id].page; if (!exists(id)) return; if (stack.at(-1) !== id) { if (how === 'root') stack.length = 0; stack.push(id); } drop(); show(how); }
-const back = () => { stack.pop(); show(); }, close = () => { stack.length = 0; show(); };
+export function go(id, how) { closeTerm(); if (N[id]?.page) id = N[id].page; if (!exists(id)) return; if (id === 'bluetooth') bluetooth('look'); if (stack.at(-1) !== id) { if (how === 'root') stack.length = 0; stack.push(id); } drop(); show(how); }
+const back = () => { if (typing()) return stopTyping(); if (stack.at(-1)?.startsWith('hi:') && stack.length < 2) done(); stack.pop(); drop(); show(); }, close = () => { if (stack.some(x => x.startsWith('hi:'))) done(); stack.length = 0; drop(); show(); };
+function view(to) { simple = to === 'home'; stopPlay(); seek(null); V.layer = null; layerBar(); stack.length = 0; if (!here) try { localStorage.setItem('berry.view', to); } catch { /* it starts at home next time */ } show(); header(); drawLine(); }
 
 /* ---------- time travel: rebuild the picture from one recorded row ---------- */
 function pastState(r) {
@@ -57,21 +65,23 @@ function apply() {
   const r = cursor != null && near(cursor), s = r ? pastState(r) : V.live;
   const at = V.live.check?.step; if (at !== checkAt) { checkAt = at; if (stack.at(-1) === 'checkup') { show('keep'); if (!at) $('#ibody').scrollTop = 0; } }
   V.S = s; V.recent = r ? (D.recent[0]?.[0] < cursor - 60 ? D.recent : D.hist).filter(q => q[0] <= cursor) : D.recent;
-  Sc.setFlows(s); Sc.setBeads(s); V.tick = 1; render(); header(); drawLine(); switches();
+  Sc.setFlows(s); Sc.setBeads(s); V.tick = 1; greet(); render(); header(); drawLine(); switches();
 }
+let greeted = false;
+function greet() { if (greeted) return; greeted = true; if (simple && here && !own.has('kiosk-nohello') && !welcomed()) go('hi:1', 'root'); else show(); }
 
 /* ---------- details panel ---------- */
 let queued = 0;
-function render() { if (!stack.length || !V.S) return; const p = page(stack.at(-1), V.S); $('#ititle').textContent = p.t; morph($('#ibody'), p.h); $('#back').hidden = stack.length < 2; $('#ibody').querySelectorAll('canvas[data-chart]').forEach(paint); }
+function render() { if (!V.S) return; if (simple && !stack.length) { const h = home(V.S), was = $('#hero').offsetHeight; morph($('#hero'), h.hero); morph($('#tiles'), h.tiles); if ($('#hero').offsetHeight !== was) show(); return; } if (!stack.length) return; const p = page(stack.at(-1), V.S); $('#ititle').textContent = p.t; morph($('#ibody'), p.h); $('#back').hidden = stack.length < 2; $('#ibody').querySelectorAll('canvas[data-chart]').forEach(paint); }
 onData(() => { if (!queued) { queued = 1; requestAnimationFrame(() => { queued = 0; render(); }); } });
-$('#ibody').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const d = b.dataset; if (d.go) go(d.go); else if (d.sw) flick(b); else if (d.bt) bluetooth(d.bt); else if (d.app) launch(d.app, b); else if (d.store) storeTap(d.store); else if (d.more) more(d.more); else if (d.check) { if (d.check === 'start') seek(null); checkup(d.check); } else if (d.src) { toggleSrc(d.src); render(); } else if (d.span) { D.span = d.span; render(); } else if (d.pin) { V.pin = +d.pin; render(); } });
+const press = e => { const b = e.target.closest('button'); if (!b) return; const d = b.dataset; if (d.go) go(d.go); else if (d.home) homeTap(d.home, { first: id => { stack.length = 0; go(id); }, home: () => view('home'), inside: () => view('inside') }); else if (d.sw) flick(b); else if (d.bt) bluetooth(d.bt); else if (d.app) launch(d.app, b); else if (d.store) storeTap(d.store); else if (d.more) more(d.more); else if (d.check) { if (d.check === 'start') seek(null); checkup(d.check); } else if (d.src) { toggleSrc(d.src); render(); } else if (d.span) { D.span = d.span; render(); } else if (d.pin) { V.pin = +d.pin; render(); } };
+$('#ibody').addEventListener('click', press); $('#hello').addEventListener('click', press);
 $('#back').onclick = () => { back(); };
 $('#close').onclick = () => { close(); };
-$('#home').onclick = () => { closeTerm(); V.layer = null; layerBar(); if (stack.length) close(); else Sc.fly(Sc.homeCam()); };
+$('#home').onclick = $('#tohome').onclick = () => { closeTerm(); if (stack.some(x => x.startsWith('hi:'))) done(); view('home'); };
 $('#check').onclick = () => { stopPlay(); seek(null); go('checkup', 'root'); };
 const shell = async () => { if (isOpen()) closeTerm(); else { if (await openDesktop().catch(() => false)) return; stopPlay(); stack.length = 0; openTerm(); } show(); };
 $('#shell').onclick = shell; onMove(() => { if (V.live) show(); });
-$('#bt').onclick = () => { stopPlay(); seek(null); go('bluetooth', 'root'); bluetooth('look'); };
 $('#apps').onclick = () => { stopPlay(); seek(null); stack.at(-1) === 'apps' ? close() : go('apps', 'root'); };
 $('#say').onclick = () => { go('insights', 'root'); };
 
@@ -80,7 +90,7 @@ async function flick(b) {
   const w = V.live?.switches?.find(x => x.n === +b.dataset.sw); if (!w || b.dataset.busy) return; if (cursor != null) return seek(null); b.dataset.busy = 1;
   try { await post('api/switch', { n: w.n, on: w.press || !w.on }); } catch (e) { toast(e.message, C.warn); } finally { setTimeout(() => { delete b.dataset.busy; }, 450); }
 }
-function switches() { const l = cursor == null && V.live?.switches || []; morph($('#switches'), l.map(switchTile).join('')); if ($('#switches').hidden !== !l.length) { $('#switches').hidden = !l.length; if (!stack.length) show(); } }
+function switches() { const l = cursor == null && V.live?.switches || []; morph($('#switches'), l.map(switchTile).join('')); if ($('#switches').hidden !== (simple || !l.length)) { $('#switches').hidden = simple || !l.length; if (!stack.length) show(); } }
 $('#switches').onclick = e => { const b = e.target.closest('[data-sw]'); if (b) flick(b); };
 
 /* ---------- top line ---------- */
@@ -178,6 +188,6 @@ setInterval(() => { if (online && Date.now() - lastMsg > 6000) lost(); else head
   Sc.resize(); layerBar(); fit(); pressed(); wire($('#ibody'), $('#tip'));
   await Promise.all(['500 20px Saira', '700 20px Saira', '400 14px B612'].map(f => document.fonts.load(f)));
   Sc.start(); const r = await get('api/recent').catch(() => null); if (r) { D.cols = r.cols; D.recent = r.rows; }
-  get('api/terminal').then(r => { $('#bt').hidden = !r.desktop; }).catch(() => { }); await loadHist(); connect(); setInterval(loadHist, 300000);
+  await loadHist(); connect(); setInterval(loadHist, 300000);
 })();
 window.berry = { V, N, go, close, seek, stack, stats: Sc.stats };

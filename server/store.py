@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
-"""The app store: adds, updates and removes the apps in the list below, and nothing else. Off unless the owner turns it on at the Pi.
+"""The app store: adds, updates and removes the apps in one list (store/apps.json), and nothing else. Off unless the owner turns it on at the Pi.
 
 Installing needs full rights over the Pi, so this is a small program of its own that runs as root and listens only on a socket file
 on the Pi. It takes the name of an app from the list and a PIN, never a command or a package name. Everything comes from the software
 library this Pi already uses, through its own tool, apt.
+
+The list comes with Berry Alive. Once a day, when someone looks at the store, a newer copy is fetched from the website. That copy can only
+add apps from the same library: what came with Berry Alive stays as it is, and software that was on the Pi before cannot be removed through it.
 
     sudo python3 store.py --forget-pin     the next person at the Pi's screen chooses a new PIN
 """
@@ -22,29 +25,45 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.request
 
 FOLDER, CACHE = '/var/lib/berry-alive-store', '/var/cache/berry-alive-store'
 OPEN_S, TRIES, SPARE = 300, 5, 700_000_000                # seconds a PIN lasts, wrong ones before a pause, space that always stays free
 DAY = 86400
 
-# Every app here was installed, opened and removed on a real Pi. `menu` is its menu entry, `big` means it needs a Pi 4 or 5.
-APPS = [
-    {'id': 'scratch', 'name': 'Scratch', 'group': 'Make and learn', 'say': 'Make games and stories by snapping blocks together.', 'packages': ['scratch3'], 'menu': 'scratch-desktop.desktop', 'big': True},
-    {'id': 'thonny', 'name': 'Thonny', 'group': 'Make and learn', 'say': 'The friendliest way to write your first Python program.', 'packages': ['thonny'], 'menu': 'org.thonny.Thonny.desktop'},
-    {'id': 'fritzing', 'name': 'Fritzing', 'group': 'Make and learn', 'say': 'Draw how to wire up your electronics project.', 'packages': ['fritzing', 'fritzing-parts'], 'menu': 'org.fritzing.Fritzing.desktop'},
-    {'id': 'stellarium', 'name': 'Stellarium', 'group': 'Make and learn', 'say': 'See tonight\'s stars and planets, as from your own garden.', 'packages': ['stellarium'], 'menu': 'org.stellarium.Stellarium.desktop', 'big': True},
-    {'id': 'gcompris', 'name': 'GCompris', 'group': 'For children', 'say': 'Over a hundred small learning games, from age 2 to 10.', 'packages': ['gcompris-qt'], 'menu': 'org.kde.gcompris.desktop'},
-    {'id': 'tuxpaint', 'name': 'Tux Paint', 'group': 'For children', 'say': 'Drawing with big buttons, stamps and funny sounds.', 'packages': ['tuxpaint'], 'menu': 'tuxpaint.desktop'},
-    {'id': 'supertux', 'name': 'SuperTux', 'group': 'Games', 'say': 'Run and jump through icy worlds.', 'packages': ['supertux'], 'menu': 'supertux2.desktop'},
-    {'id': 'luanti', 'name': 'Luanti', 'group': 'Games', 'say': 'Dig, build and explore a world of blocks.', 'packages': ['luanti', 'luanti-game-minetest'], 'menu': 'net.minetest.minetest.desktop', 'big': True},
-    {'id': 'bubble', 'name': 'Frozen Bubble', 'group': 'Games', 'say': 'Shoot bubbles and match the colours.', 'packages': ['frozen-bubble'], 'menu': 'frozen-bubble.desktop'},
-    {'id': 'cards', 'name': 'Solitaire', 'group': 'Games', 'say': 'Klondike, Spider and dozens of other card games.', 'packages': ['aisleriot'], 'menu': 'sol.desktop'},
-    {'id': 'vlc', 'name': 'VLC', 'group': 'Pictures, music and video', 'say': 'Plays almost any video or music file.', 'packages': ['vlc'], 'menu': 'vlc.desktop'},
-    {'id': 'kodi', 'name': 'Kodi', 'group': 'Pictures, music and video', 'say': 'Turns the Pi into a media centre for your TV.', 'packages': ['kodi'], 'menu': 'kodi.desktop'},
-    {'id': 'audacity', 'name': 'Audacity', 'group': 'Pictures, music and video', 'say': 'Record and edit sound.', 'packages': ['audacity'], 'menu': 'audacity.desktop'},
-    {'id': 'gimp', 'name': 'GIMP', 'group': 'Pictures, music and video', 'say': 'Edit photos and draw.', 'packages': ['gimp'], 'menu': 'gimp.desktop'},
-    {'id': 'office', 'name': 'LibreOffice', 'group': 'Office', 'say': 'Write letters, do sums and make slides. Opens Word and Excel files.', 'packages': ['libreoffice'], 'menu': 'libreoffice-startcenter.desktop'},
-]
+LIST = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'store', 'apps.json')     # comes with Berry Alive, and always works
+SITE = os.environ.get('BERRY_STORE_LIST', 'https://appalogue.com/open-source/berry-alive/apps.json')      # the same file, where new apps show up first. Empty: never asked
+SHAPE = {'id': r'[a-z0-9]{1,20}', 'name': r'[^\x00-\x1f<>]{1,30}', 'group': r'[^\x00-\x1f<>]{1,30}', 'say': r'[^\x00-\x1f<>]{1,120}', 'menu': r'[A-Za-z0-9][\w.-]{0,80}\.desktop'}
+
+
+def check_list(data):
+    """The apps in a list, or an error. A package is only ever a plain name: a sign at its end would tell apt to do something else with it."""
+    d = json.loads(data)
+    if d['version'] != 1 or not isinstance(d['apps'], list) or len(d['apps']) > 200: raise ValueError('This is not a list for this version.')
+    out = {}
+    for a in d['apps']:
+        if not all(isinstance(a[k], str) and re.fullmatch(p, a[k]) for k, p in SHAPE.items()) or a['id'] in out: raise ValueError('An app in the list is not written properly.')
+        if not isinstance(a['packages'], list) or not 1 <= len(a['packages']) <= 4 or not all(isinstance(p, str) and re.fullmatch(r'[a-z0-9][a-z0-9+.-]{0,60}[a-z0-9]', p) for p in a['packages']): raise ValueError('A package in the list is not a plain name.')
+        out[a['id']] = {**{k: a[k] for k in SHAPE}, 'packages': a['packages'], 'big': a.get('big') is True}
+    return out
+
+
+def built_in():
+    with open(LIST, encoding='utf8') as f: return check_list(f.read())
+
+
+def fetch(url=None):
+    """The list on the website. It says what there is, and never holds an app."""
+    url = url or SITE
+    if not url: return None
+    with urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': 'BerryAlive'}), timeout=15) as r:
+        if url.startswith('https:') and not r.geturl().startswith('https:'): raise ValueError('The list came over an open line.')
+        data = r.read(100_001)
+    if len(data) > 100_000: raise ValueError('The list is too long.')
+    check_list(data)
+    return data.decode()
+
+
 WHY = ((r'Temporary failure resolving|Could not resolve|Network is unreachable|Could not connect|Connection (?:failed|timed out)', 'The Pi could not reach the internet. Check the connection and try again.'),
        (r'No space left|enough free space', 'There is not enough room on the memory card.'), (r'Could not get lock|Unable to acquire', 'The Pi is busy installing something else. Try again in a few minutes.'),
        (r'404 +Not Found|Hash Sum mismatch|Unable to fetch', 'The download did not work this time. Try again.'), (r'unmet dependencies|held broken|pkgProblem', 'It does not fit with the other software on this Pi right now.'),
@@ -146,13 +165,30 @@ class Library:
 
 
 class Store:
-    def __init__(self, library, folder=FOLDER, apps=APPS):
-        self.lib, self.folder, self.apps = library, folder, {a['id']: a for a in apps}
+    def __init__(self, library, folder=FOLDER, apps=None, fetch=fetch):
+        self.lib, self.folder, self.ours, self.fetch, self.asked = library, folder, apps or built_in(), fetch, 0.0
+        self.apps = dict(self.ours)
         self.lock, self.more = threading.RLock(), threading.Condition()
         self.key, self.used, self.wrong, self.until = None, 0.0, 0, 0.0
         self.todo, self.job, self.last, self.seen, self.plans, self.halt = collections.deque(), None, {}, None, {}, False
         os.makedirs(folder, mode=0o700, exist_ok=True)
+        self.take(self.read('list', ''))
         threading.Thread(target=self.work, daemon=True).start()
+
+    # ---- the list
+    def take(self, data):
+        try: more = check_list(data)
+        except (ValueError, KeyError, TypeError): return
+        with self.lock: self.apps, self.seen = {**self.ours, **{i: a for i, a in more.items() if i not in self.ours}}, None
+
+    def news(self):
+        """Asks the website for a newer list. Without an answer everything goes on with the one that is there."""
+        self.asked = time.monotonic()
+        try: data = self.fetch()
+        except (OSError, ValueError, KeyError, TypeError) as e: return print(f'The list on the website: {type(e).__name__}', file=sys.stderr, flush=True)
+        if data and data != self.read('list', ''):
+            self.write('list', data)
+            self.take(data)
 
     # ---- the PIN
     def file(self, name): return os.path.join(self.folder, name)
@@ -206,17 +242,20 @@ class Store:
             return self.seen[1]
 
     def state(self):
+        if not self.asked or time.monotonic() - self.asked > DAY:
+            self.asked = time.monotonic()
+            threading.Thread(target=self.news, daemon=True).start()
         has, jobs = self.has(), {i: 'wait' for _, i in list(self.todo)}
         job = self.job and dict(self.job)
         if job: jobs[job['id']] = 'now'
         return {'pin': os.path.exists(self.file('pin')), 'free': self.lib.free(), 'job': job, 'checked': self.last.get(''), 'apps': [
             {**{k: a[k] for k in ('id', 'name', 'group', 'say')}, 'big': a.get('big', False), 'in': has[i][0] == 'in', 'new': has[i][0] == 'in' and has[i][1], 'busy': jobs.get(i), 'last': self.last.get(i),
-             'open': hashlib.sha256(('app:' + a['menu']).encode()).hexdigest()[:12]} for i, a in self.apps.items() if has[i][0]]}          # apps this Pi's library does not have are left out
+             'open': hashlib.sha256(('app:' + a['menu']).encode()).hexdigest()[:12]} for i, a in list(self.apps.items()) if i in has and has[i][0]]}          # apps this Pi's library does not have are left out
 
     def look(self, i):
         """What it would take to add this app, or what goes when it is removed."""
         a, has = self.apps.get(i), self.has()
-        if not a or not has[i][0]: return {'error': 'That app is not in the list.'}
+        if not a or not has.get(i, (None,))[0]: return {'error': 'That app is not in the list.'}
         if self.job: return {'wait': True}                # apt is busy, and the answer would be wrong in a minute
         with self.lock:
             if i not in self.plans:
@@ -238,6 +277,7 @@ class Store:
     def removal(self, a):
         """What goes with an app: the app itself, and only those extra parts this store once added and nothing else needs."""
         mine, main = set(self.read('added', [])), set(a['packages'])
+        if a['id'] not in self.ours and not main <= mine: return 'It was on this Pi before the store, so it stays.', []
         extra = [p for p in self.lib.plan('autoremove', a['packages'])['gone'] if p in mine and p not in main]
         gone = a['packages'] + extra
         p = self.lib.plan('remove', gone)
@@ -253,7 +293,7 @@ class Store:
     def do(self, what, i):
         a = self.apps.get(i)
         if what == 'check': i = ''
-        elif not a or not self.has()[i][0]: return {'error': 'That app is not in the list.'}
+        elif not a or not self.has().get(i, (None,))[0]: return {'error': 'That app is not in the list.'}
         with self.more:
             if what == 'cancel':
                 if self.job and self.job['id'] == i:
@@ -302,6 +342,7 @@ class Store:
             return ok, say or f'{a["name"]} is removed. Anything you made with it is still there.'
         if what == 'check' or self.lib.age() > DAY:
             self.step('list')
+            if what == 'check': self.news()
             ok, say = self.lib.refresh(self.tell)
             if what == 'check': return ok, say or 'The list is up to date.'
             if not ok: return False, say                  # an old list points at files that are gone

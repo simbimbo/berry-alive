@@ -1,0 +1,21 @@
+{
+ "version": 1,
+ "apps": [
+  {"id": "chromium", "name": "Web browser", "group": "Internet", "say": "Chromium. Visit any website, watch videos and read your mail.", "packages": ["chromium"], "menu": "chromium.desktop"},
+  {"id": "scratch", "name": "Scratch", "group": "Make and learn", "say": "Make games and stories by snapping blocks together.", "packages": ["scratch3"], "menu": "scratch-desktop.desktop", "big": true},
+  {"id": "thonny", "name": "Thonny", "group": "Make and learn", "say": "The friendliest way to write your first Python program.", "packages": ["thonny"], "menu": "org.thonny.Thonny.desktop"},
+  {"id": "fritzing", "name": "Fritzing", "group": "Make and learn", "say": "Draw how to wire up your electronics project.", "packages": ["fritzing", "fritzing-parts"], "menu": "org.fritzing.Fritzing.desktop"},
+  {"id": "stellarium", "name": "Stellarium", "group": "Make and learn", "say": "See tonight's stars and planets, as from your own garden.", "packages": ["stellarium"], "menu": "org.stellarium.Stellarium.desktop", "big": true},
+  {"id": "gcompris", "name": "GCompris", "group": "For children", "say": "Over a hundred small learning games, from age 2 to 10.", "packages": ["gcompris-qt"], "menu": "org.kde.gcompris.desktop"},
+  {"id": "tuxpaint", "name": "Tux Paint", "group": "For children", "say": "Drawing with big buttons, stamps and funny sounds.", "packages": ["tuxpaint"], "menu": "tuxpaint.desktop"},
+  {"id": "supertux", "name": "SuperTux", "group": "Games", "say": "Run and jump through icy worlds.", "packages": ["supertux"], "menu": "supertux2.desktop"},
+  {"id": "luanti", "name": "Luanti", "group": "Games", "say": "Dig, build and explore a world of blocks.", "packages": ["luanti", "luanti-game-minetest"], "menu": "net.minetest.minetest.desktop", "big": true},
+  {"id": "bubble", "name": "Frozen Bubble", "group": "Games", "say": "Shoot bubbles and match the colours.", "packages": ["frozen-bubble"], "menu": "frozen-bubble.desktop"},
+  {"id": "cards", "name": "Solitaire", "group": "Games", "say": "Klondike, Spider and dozens of other card games.", "packages": ["aisleriot"], "menu": "sol.desktop"},
+  {"id": "vlc", "name": "VLC", "group": "Pictures, music and video", "say": "Plays almost any video or music file.", "packages": ["vlc"], "menu": "vlc.desktop"},
+  {"id": "kodi", "name": "Kodi", "group": "Pictures, music and video", "say": "Turns the Pi into a media centre for your TV.", "packages": ["kodi"], "menu": "kodi.desktop"},
+  {"id": "audacity", "name": "Audacity", "group": "Pictures, music and video", "say": "Record and edit sound.", "packages": ["audacity"], "menu": "audacity.desktop"},
+  {"id": "gimp", "name": "GIMP", "group": "Pictures, music and video", "say": "Edit photos and draw.", "packages": ["gimp"], "menu": "gimp.desktop"},
+  {"id": "office", "name": "LibreOffice", "group": "Office", "say": "Write letters, do sums and make slides. Opens Word and Excel files.", "packages": ["libreoffice"], "menu": "libreoffice-startcenter.desktop"}
+ ]
+}

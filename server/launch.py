@@ -384,7 +384,7 @@ class Shelf:
                 on, notes = self.runner.running(), dict(self.runner.notes)
                 state = lambda k: {'on': k in on, 'note': notes.get(k)}
                 apps = sorted(({'id': k, **{x: a[x] for x in ('name', 'about', 'group')}, 'icon': bool(a['icon']), **state(k)} for k, a in self.apps().items()), key=lambda a: (ORDER.index(a['group']), a['name'].lower()))
-                return {'apps': apps, 'files': [{**f, 'busy': f['id'] in self.busy, **state(f['id'])} for f in self.files()], 'else': [{'id': k, 'name': n} for k, n in on.items() if k.startswith('web')]}
+                return {'apps': apps, 'files': [{**f, 'busy': f['id'] in self.busy, **state(f['id'])} for f in self.files()], 'browser': next((k for b in ('chromium.desktop', 'firefox.desktop', 'firefox-esr.desktop', 'x-www-browser.desktop') for k, a in self.apps().items() if a['key'] == b), None), 'else': [{'id': k, 'name': n} for k, n in on.items() if k.startswith('web')]}
             if what == 'icon': return self.icon(i)
             if what == 'look':
                 r = self.look(i)

@@ -8,7 +8,7 @@ const shade = n => typeof n === 'string' ? n : n < 16 ? PALETTE[n] : n > 231 ? `
 const READY = [['Free space', 'df -h /', 1], ['Busiest programs', 'htop', 1, 'htop'], ['My address', 'hostname -I', 1], ['How long it has run', 'uptime -p', 1], ['Files here', 'ls', 1], ['Pi settings', 'sudo raspi-config', 0, 'raspi-config'], ['Update everything', 'sudo apt update && sudo apt full-upgrade', 0, 'apt'], ['Restart the Pi', 'sudo reboot', 0], ['Shut down', 'sudo poweroff', 0]];
 const KEYS = { Enter: '\r', Backspace: '\x7f', Tab: '\t', Escape: '\x1b', Delete: '\x1b[3~', Insert: '\x1b[2~', PageUp: '\x1b[5~', PageDown: '\x1b[6~', F1: '\x1bOP', F2: '\x1bOQ', F3: '\x1bOR', F4: '\x1bOS', F5: '\x1b[15~', F6: '\x1b[17~', F7: '\x1b[18~', F8: '\x1b[19~', F9: '\x1b[20~', F10: '\x1b[21~', F11: '\x1b[23~', F12: '\x1b[24~' };
 const ARROWS = { ArrowUp: 'A', ArrowDown: 'B', ArrowRight: 'C', ArrowLeft: 'D', Home: 'H', End: 'F' };
-const BOARD = { abc: ['1234567890', 'qwertyuiop', 'asdfghjkl', 'zxcvbnm'], ABC: ['1234567890', 'QWERTYUIOP', 'ASDFGHJKL', 'ZXCVBNM'], '#+=': ['!@#$%^&*()', '-_=+[]{}\\|', ';:\'"`~<>?', ',./'] };
+export const BOARD = { abc: ['1234567890', 'qwertyuiop', 'asdfghjkl', 'zxcvbnm'], ABC: ['1234567890', 'QWERTYUIOP', 'ASDFGHJKL', 'ZXCVBNM'], '#+=': ['!@#$%^&*()', '-_=+[]{}\\|', ';:\'"`~<>?', ',./'] };
 
 let key = null, tools = [], scr = null, live = null, ctrl = false, layer = 'abc', board = kiosk || (matchMedia('(pointer:coarse)').matches && innerWidth > 600), cell = [8, 17], drawn = 0, waiting = '', stick = true, sending = false, moved = () => { };
 const box = $('#term'), out = $('#tout'), rowsEl = $('#trows'), oldEl = $('#told'), box2 = $('#tin'), msg = $('#tmsg');
