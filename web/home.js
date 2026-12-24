@@ -96,18 +96,19 @@ const here = () => !!shelf()?.here, zoneNow = () => Intl.DateTimeFormat().resolv
 const NEAR = [['America/New_York', 'New York', 'US Eastern'], ['America/Chicago', 'Chicago', 'US Central'], ['America/Denver', 'Denver', 'US Mountain'], ['America/Phoenix', 'Phoenix', 'Arizona'], ['America/Los_Angeles', 'Los Angeles', 'US Pacific'], ['America/Anchorage', 'Anchorage', 'Alaska'], ['Pacific/Honolulu', 'Honolulu', 'Hawaii'], ['Europe/London', 'London', 'United Kingdom']];
 const PARTS = ['Africa', 'America', 'Asia', 'Atlantic', 'Australia', 'Europe', 'Indian', 'Pacific'];
 export const itIs = () => { const z = zoneNow(), p = place(z); return `It is ${clock(Date.now() / 1000)}${clockAs() === 'utc' ? '' : p ? ' in ' + p : ''}.`; };
+const early = () => air().v?.clock === false, waiting = () => lead('Getting the right time. This can take a few minutes.') + '<div class="go some" data-key="clockbar"><i style="width:30%"></i></div>';     // a Pi without a network does not know what time it is
 const pick = (k, on, name, sub, what) => `<button type="button" class="dl pick${on ? ' on' : ''}" data-key="${esc(k)}" ${what}><b>${esc(name)}</b><p>${esc(sub)}</p></button>`;
 const wrong = () => oops ? `<p class="oops" role="alert">${esc(oops)}</p>` : '';
 export function timePage() {
   const t = Date.now() / 1000;
-  return { t: 'Time', h: lead(itIs()) + `<div class="dls" data-key="as">${Object.entries(CLOCKS).map(([k, name]) => pick('c' + k, clockAs() === k, name, clock(t, false, k), `data-home="clock/${k}"`)).join('')}</div>` +
+  return { t: 'Time', h: (here() && early() ? waiting() : lead(itIs())) + `<div class="dls" data-key="as">${Object.entries(CLOCKS).map(([k, name]) => pick('c' + k, clockAs() === k, name, clock(t, false, k), `data-home="clock/${k}"`)).join('')}</div>` +
     (here() ? '<button type="button" class="do stop" data-key="zone" data-go="zone">The time is wrong</button>' : note("If the time is wrong, look at the settings of the device you are holding. The Pi's own time zone can be changed on its own screen.")) };
 }
 export function zonePage(s, part) {
-  const now = Date.now() / 1000, on = zoneNow(), one = (z, name, sub) => { let t; try { t = clock(now, false, clockAs() === 'utc' ? '12' : clockAs(), z); } catch { return ''; } return pick('z' + z, z === on, name, sub ? `${t}, ${sub}` : t, `data-home="zone/${esc(z)}"`); };
+  const now = Date.now() / 1000, wait = here() && early(), on = zoneNow(), one = (z, name, sub) => { let t; try { t = clock(now, false, clockAs() === 'utc' ? '12' : clockAs(), z); } catch { return ''; } return pick('z' + z, z === on, name, wait ? sub || z.split('/')[0] : sub ? `${t}, ${sub}` : t, `data-home="zone/${esc(z)}"`); };
   if (!here()) return { t: 'Time zone', h: note("This only works on the Pi's own screen.") };
   if (part) { const all = Intl.supportedValuesOf ? Intl.supportedValuesOf('timeZone') : []; return { t: part, h: lead('Choose a city near you.') + wrong() + `<div class="dls" data-key="cities">${all.filter(z => z.startsWith(part + '/')).map(z => one(z, place(z))).join('')}</div>` }; }
-  return { t: 'Where are you?', h: lead('Choose the place with the right time.') + wrong() + `<div class="dls" data-key="near">${NEAR.map(z => one(...z)).join('')}</div>` +
+  return { t: 'Where are you?', h: lead(wait ? 'Choose the place nearest to you. The Pi is still getting the right time.' : 'Choose the place with the right time.') + wrong() + `<div class="dls" data-key="near">${NEAR.map(z => one(...z)).join('')}</div>` +
     (Intl.supportedValuesOf ? `<div data-key="parts"><h2>Somewhere else</h2><div class="dls">${PARTS.map(p => pick('p' + p, false, p, 'Choose a city', `data-go="zone:${p}"`)).join('')}</div></div>` : '') };
 }
 
@@ -121,7 +122,7 @@ export function hiPage(s, n) {
   if (n === '2') {
     const body = wifiBody(), typing = open != null, ok = online(), busy = cache.air?.v?.job && !cache.air.v.job.done;
     if (typing || busy) return { t: typing ? open : 'Get online', h: body };
-    return { t: ok ? 'You are online' : 'Get online', h: steps(2) + (ok ? lead('Your Pi can reach the internet.') + `<p class="lead" data-key="now">${esc(itIs())} Is that right?</p>` : body) + `<button type="button" class="do${ok ? '' : ' stop'}" data-key="next" data-go="hi:3">${ok ? 'Yes, next' : 'Do this later'}</button>${ok ? '<button type="button" class="do stop" data-key="zone" data-go="zone">The time is wrong</button>' : ''}` };
+    return { t: ok ? 'You are online' : 'Get online', h: steps(2) + (ok ? lead('Your Pi can reach the internet.') + (early() ? waiting() : `<p class="lead" data-key="now">${esc(itIs())} Is that right?</p>`) : body) + `<button type="button" class="do${ok ? '' : ' stop'}" data-key="next" data-go="hi:3">${!ok ? 'Do this later' : early() ? 'Next' : 'Yes, next'}</button>${ok ? '<button type="button" class="do stop" data-key="zone" data-go="zone">' + (early() ? 'Choose where you are' : 'The time is wrong') + '</button>' : ''}` };
   }
   const v = shelf(), st = v?.store && live('store', 'api/store', 5000).v, small = s.mem && s.mem.total < 1900, has = id => st?.apps.find(a => a.id === id && !(a.big && small));
   const l = [['bubble', 'game', 'storage', 'Play a game'], ['tuxpaint', 'draw', 'power', 'Draw something'], ['scratch', 'code', 'net', 'Make my own game'], ['thonny', 'code', 'compute', 'Learn to program'], ['office', 'write', 'usb', 'Write a letter']].filter(x => has(x[0])).filter((x, i, a) => x[0] !== 'thonny' || !a.some(y => y[0] === 'scratch'));

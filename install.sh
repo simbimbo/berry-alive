@@ -3,7 +3,7 @@
 set -eu
 
 PORT=3141 FOLDERS= ALLOW= LOOK= TERMINAL= SCREEN= STORE= UPDATES= NEWCODE= NEWPIN= ACTION=install
-APP=/opt/berry-alive UNITS=/etc/systemd/system CODE=/etc/berry-alive-terminal RULES=/etc/polkit-1/rules.d/50-berry-alive.rules
+APP=/opt/berry-alive UNITS=/etc/systemd/system CODE=/etc/berry-alive-terminal RULES=/etc/polkit-1/rules.d/50-berry-alive.rules CLOCK=/etc/NetworkManager/dispatcher.d/50-berry-alive-time
 
 usage() {
   cat <<TEXT
@@ -62,7 +62,7 @@ command -v systemctl >/dev/null || fail "This installer needs systemd. You can s
 if [ $ACTION = uninstall ]; then
   systemctl disable --now berry-alive.service berry-alive-terminal.service berry-alive-screen.service berry-alive-store.service berry-alive-update.service berry-alive-folders.timer 2>/dev/null || true
   rm -f $UNITS/berry-alive.service $UNITS/berry-alive-terminal.service $UNITS/berry-alive-screen.service $UNITS/berry-alive-store.service $UNITS/berry-alive-update.service $UNITS/berry-alive-folders.service $UNITS/berry-alive-folders.timer /etc/default/berry-alive /etc/berry-alive-options
-  rm -rf $APP /run/berry-alive-folders /run/berry-alive-terminal /run/berry-alive-desktop /run/berry-alive-store /var/lib/berry-alive-store /var/cache/berry-alive-store /run/berry-alive-update /var/lib/berry-alive-update $CODE /etc/berry-alive-pins $RULES
+  rm -rf $APP /run/berry-alive-folders /run/berry-alive-terminal /run/berry-alive-desktop /run/berry-alive-store /var/lib/berry-alive-store /var/cache/berry-alive-store /run/berry-alive-update /var/lib/berry-alive-update $CODE /etc/berry-alive-pins $RULES $CLOCK
   [ ! -L /usr/local/bin/berry-pin ] || rm -f /usr/local/bin/berry-pin
   systemctl daemon-reload
   echo "Berry Alive is removed. Apps you added with its store are still there."
@@ -162,13 +162,14 @@ if [ -n "$SCREEN" ]; then
     sed -e "s|@OWNER@|$OWNER|" install/berry-alive.rules > $RULES
     chmod 644 $RULES
   fi
+  [ ! -d /etc/NetworkManager/dispatcher.d ] || install -o root -g root -m 755 install/berry-alive-time $CLOCK
   echo "On the Pi's own screen you can now also start apps, join Wi-Fi, pair a keyboard or mouse, open the terminal and turn the Pi off."
   command -v chromium >/dev/null || command -v chromium-browser >/dev/null || command -v firefox >/dev/null ||
     echo "This Pi has no web browser yet, and Berry Alive needs one on its own screen. To get it: sudo apt install chromium"
 elif [ -e $UNITS/berry-alive-screen.service ]; then
   echo "Starting things on the Pi's own screen is now off. To keep it, add --screen."
   systemctl disable --quiet berry-alive-screen.service 2>/dev/null || true
-  rm -f $UNITS/berry-alive-screen.service $RULES
+  rm -f $UNITS/berry-alive-screen.service $RULES $CLOCK
 fi
 
 if [ -n "$STORE" ]; then

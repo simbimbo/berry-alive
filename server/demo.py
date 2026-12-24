@@ -107,7 +107,7 @@ class Demo:
                     self.known.add(self.on)
                 return True, ''
         wifi = everyday.Wifi(Air().run)
-        shelf.everyday = lambda op, q: {**wifi.state(), 'off': True} if op == 'wifi' and q.get('what') is None else wifi.do(q) if op == 'wifi' else {'ok': True}
+        shelf.everyday = lambda op, q: {**wifi.state(), 'off': True, 'clock': not os.environ.get('BERRY_DEMO_CLOCK')} if op == 'wifi' and q.get('what') is None else wifi.do(q) if op == 'wifi' else {'ok': True}
         return shelf
 
     def store(self):

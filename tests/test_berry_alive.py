@@ -528,6 +528,17 @@ class Everyday(unittest.TestCase):
             for bad in (None, 'Paris', 'Europe/Nowhere', '../etc/passwd', '-h/X', 'Europe/../Europe/Paris', 'Europe/Paris\n'): self.assertIn('error', z.do(bad))
             self.assertEqual((z.do('Europe/Paris'), len(did), did[0][-1]), ({'ok': True}, 1, 'Europe/Paris'))
 
+    def test_the_time_is_only_trusted_once_it_came_in(self):
+        say = ['NTP=yes\nNTPSynchronized=no\n']
+        z = everyday.Zone(lambda *c: (True, say[0]))
+        self.assertIs(z.sure(), False)
+        say[0] = 'NTP=no\nNTPSynchronized=no\n'
+        self.assertIsNone(z.sure())
+        say[0] = 'NTP=yes\nNTPSynchronized=yes\n'
+        self.assertIs(z.sure(), True)
+        say[0] = ''
+        self.assertIs(z.sure(), True)
+
     def test_only_off_and_restart(self):
         did = []
         p = everyday.Power(lambda *c: (did.append(c), (True, 's "challenge"'))[1])

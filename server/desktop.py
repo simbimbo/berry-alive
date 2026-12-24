@@ -50,7 +50,7 @@ def serve(show, path, bt=None, shelf=None):
                 q = json.loads(self.rfile.readline(1000))
                 if q['op'] == 'open': r = show() or {'ok': True}
                 elif q['op'] == 'shelf': r = shelf.do(q['what'], q.get('id'), q.get('stamp'))
-                elif q['op'] == 'wifi': r = {**wifi.state(), 'off': power.can()} if q.get('what') is None else wifi.do(q)
+                elif q['op'] == 'wifi': r = {**wifi.state(), 'off': power.can(), 'clock': zone.sure()} if q.get('what') is None else wifi.do(q)
                 elif q['op'] == 'time': r = zone.do(q.get('name'))
                 elif q['op'] == 'power': r = power.do(q.get('what'))
                 else: r = bt.state() if q['op'] == 'state' else bt.do(q['op'], q.get('id'))

@@ -104,7 +104,15 @@ class Wifi:
 
 class Zone:
     """The Pi's time zone. A new Pi does not know where it is, and then every clock on it is wrong."""
-    def __init__(self, run=run, places='/usr/share/zoneinfo'): self.run, self.places = run, places
+    def __init__(self, run=run, places='/usr/share/zoneinfo'): self.run, self.places, self.right = run, places, False
+
+    def sure(self):
+        """Whether the time can be trusted. A Pi forgets it when it is off, and gets it from the internet. None: nobody keeps it here."""
+        if self.right: return True
+        ok, text = self.run('timedatectl', 'show', '-p', 'NTP', '-p', 'NTPSynchronized')
+        v = dict(x.split('=', 1) for x in text.splitlines() if '=' in x) if ok else {}
+        self.right = v.get('NTPSynchronized') == 'yes'
+        return True if self.right else False if v.get('NTP') == 'yes' else None
 
     def do(self, name):
         if not isinstance(name, str) or not re.fullmatch(r'[A-Z][A-Za-z_-]{1,20}(?:/[A-Z][A-Za-z_-]{1,30}){1,2}', name) or not os.path.isfile(os.path.join(self.places, name)): return {'error': 'This Pi does not know that place. Choose a city near it.'}

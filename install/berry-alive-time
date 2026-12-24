@@ -1,0 +1,6 @@
+#!/bin/sh
+# Installed by install.sh --screen as /etc/NetworkManager/dispatcher.d/50-berry-alive-time. A Pi forgets the time when it is off.
+# Without a network, the system's time service waits longer and longer between tries. This makes it try again as soon as there is one.
+case ${2:-} in up|connectivity-change) ;; *) exit 0 ;; esac
+[ "$(timedatectl show -p NTPSynchronized --value)" = yes ] || systemctl --no-block try-restart systemd-timesyncd.service
+exit 0
