@@ -258,6 +258,16 @@ class PairingByTouch(unittest.TestCase):
     def test_only_keyboards_and_the_like_are_listed(self):
         self.assertEqual({d['name']: d['kind'] for d in self.b.state()['devices']}, {'Travel Keys': 'Keyboard', 'Mouse 3': 'Mouse'})
 
+    def test_a_device_that_does_not_say_what_it_is_is_shown_apart(self):
+        self.b.hear('[NEW] Device AA:BB:CC:00:00:01 Far\n[NEW] Device AA:BB:CC:00:00:02 Near\n[CHG] Device AA:BB:CC:00:00:01 RSSI: 0xffffffa8 (-88)\n[CHG] Device AA:BB:CC:00:00:02 RSSI: 0xffffffd8 (-40)\n')
+        s = self.b.state()
+        self.assertEqual([d['name'] for d in s['maybe']], ['Near', 'Far'])
+        self.assertEqual((len(s['devices']), s['heard']), (2, 6))
+
+    def test_a_keyboard_without_a_name_is_still_listed(self):
+        self.b.hear('[NEW] Device AA:BB:CC:00:00:03 AA-BB-CC-00-00-03\nDevice AA:BB:CC:00:00:03 (public)\n\tIcon: input-keyboard\n')
+        self.assertIn('Keyboard without a name', [d['name'] for d in self.b.state()['devices']])
+
     def test_a_keyboard_shows_its_code(self):
         self.b.do('pair', self.KEYS)
         self.assertEqual(self.said[-1], 'pair ' + self.KEYS)

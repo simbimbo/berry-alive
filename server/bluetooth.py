@@ -36,7 +36,7 @@ class Bluetooth:
         try:
             self.p.stdin.write(line.encode() + b'\n')
             self.p.stdin.flush()
-        except (OSError, ValueError): pass
+        except (OSError, ValueError, AttributeError): pass               # it just ended
 
     def listen(self, p):
         while b := os.read(p.stdout.fileno(), 65536):
@@ -57,7 +57,7 @@ class Bluetooth:
         elif m := re.search(rf'^\S*Device {MAC} \((?:public|random)\)', line): self.about = self.device(m[1])
         elif m := re.search(rf'\[DEL\] Device {MAC}', line): self.found.pop(m[1], None)
         elif m := re.search(rf'(?:\[NEW\] |^)Device {MAC} (.+)', line): self.device(m[1])['name'] = m[2].strip()
-        elif m := re.search(rf'\[CHG\] Device {MAC} (Connected|Paired|Name|Icon): (.+)', line): self.set(self.device(m[1]), m[2], m[3])
+        elif m := re.search(rf'\[CHG\] Device {MAC} (Connected|Paired|Name|Icon|RSSI): (.+)', line): self.set(self.device(m[1]), m[2], m[3])
         elif m := re.search(r'Powered: (yes|no)', line): self.power = m[1] == 'yes'
         elif 'Pairing successful' in line and self.pairing:
             self.pairing.update(code=None, say='Paired. Connecting.')
@@ -66,14 +66,16 @@ class Bluetooth:
             if self.pairing and not self.pairing['done']:
                 if m[1] == 'pair': self.end(False, WHY.get(m[2], 'Pairing did not work. Put the device in pairing mode and try again.'))
                 else: self.end(True, 'Paired. Press a key or move it to connect.')
-        elif self.about and (m := re.match(r'\s+(Name|Icon|Paired|Connected): (.+)', line)): self.set(self.about, m[1], m[2])
+        elif self.about and (m := re.match(r'\s+(Name|Icon|Paired|Connected|RSSI): (.+)', line)): self.set(self.about, m[1], m[2])
         elif line and not line[0].isspace(): self.about = None
 
-    def device(self, mac): return self.found.setdefault(mac, {'id': mac, 'name': '', 'kind': None, 'paired': False, 'on': False})
+    def device(self, mac): return self.found.setdefault(mac, {'id': mac, 'name': '', 'kind': None, 'paired': False, 'on': False, 'rssi': -127, 'asked': 0.0})
 
     def set(self, d, k, v):
         if k == 'Name': d['name'] = v.strip()
         elif k == 'Icon': d['kind'] = KIND.get(v.strip(), 'other')
+        elif k == 'RSSI':
+            if m := re.search(r'-\d+', v): d['rssi'] = max(d['rssi'], int(m[0]))      # the best so far, so that the list holds still
         elif k == 'Paired': d['paired'] = v.strip() == 'yes'
         else:
             d['on'] = v.strip() == 'yes'
@@ -101,16 +103,22 @@ class Bluetooth:
                     self.end(False, 'It took too long. Put the device in pairing mode and try again.')
                 if time.monotonic() - self.seen > LOOK_S and not (self.pairing and not self.pairing['done']): return self.close()
                 for mac, d in list(self.found.items()):
-                    if d['kind'] is None or d['paired'] or self.pairing and self.pairing['id'] == mac: self.say(f'info {mac}')
+                    now = time.monotonic()
+                    if d['kind'] is None and now - d['asked'] > 6 or d['paired'] or self.pairing and self.pairing['id'] == mac:
+                        d['asked'] = now
+                        self.say(f'info {mac}')
 
     # ---- what the page can ask
     def state(self):
         with self.lock:
             self.seen = time.monotonic()
             if not self.start(): return {'error': 'Bluetooth cannot be used on this system.'}
-            named = [d for d in self.found.values() if d['name'] and d['name'].replace('-', ':') != d['id']]
-            ds = [d for d in named if d['paired'] and d['kind'] != 'other' or d['kind'] in KIND.values()]
-            return {'power': self.power, 'looking': self.looking, 'devices': sorted(({**d, 'name': d['name'][:40]} for d in ds), key=lambda d: (not d['on'], not d['paired'], d['name'].lower())),
+            def show(d): return {**{k: d[k] for k in ('id', 'kind', 'paired', 'on')}, 'name': d['name'][:40] if named(d) else f"{d['kind'] or 'Device'} without a name"}
+            def named(d): return d['name'] and d['name'].replace('-', ':') != d['id']
+            ds = [d for d in self.found.values() if d['paired'] and d['kind'] != 'other' or d['kind'] in KIND.values()]
+            maybe = [d for d in self.found.values() if d['kind'] is None and not d['paired'] and named(d)]        # has a name, but does not say what it is
+            return {'power': self.power, 'looking': self.looking, 'heard': len(self.found), 'devices': [show(d) for d in sorted(ds, key=lambda d: (not d['on'], not d['paired'], d['name'].lower()))],
+                    'maybe': [show(d) for d in sorted(maybe, key=lambda d: -d['rssi'])[:10]],
                     'pairing': self.pairing and {k: self.pairing.get(k) for k in ('id', 'name', 'code', 'say', 'done', 'ok')}}
 
     def do(self, what, mac=None):

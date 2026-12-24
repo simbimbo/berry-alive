@@ -86,8 +86,9 @@ function bluetoothPage() {
   const list = (title, l, f) => l.length ? `<div data-key="${title}"><h2>${title}</h2><ul class="found">${l.map(d => `<li data-key="${d.id}" style="--c:var(--${d.on ? 'ok' : 'usb'})"><b>${esc(d.name)}</b><p>${esc(what(d))}${d.paired ? d.on ? ', connected' : ', not connected' : ''}</p>${f(d)}</li>`).join('')}</ul></div>` : '';
   return { t, h: (err ? `<p class="oops" role="alert">${esc(err)}</p>` : '') + (p ? `<p class="lead ${p.ok ? '' : 'oops'}" data-key="done">${esc(p.name)}: ${esc(p.say)}</p>` : '') + (v.power === false ? note('Bluetooth is switched off. Look for devices to switch it on.') : '') +
     list('Your devices', mine, d => `<div class="seg" style="margin-top:8px">${d.on ? '' : `<button type="button" data-bt="connect/${d.id}">Connect</button>`}<button type="button" data-bt="forget/${d.id}">Forget</button></div>`) +
-    (v.looking ? lead('Put your keyboard or mouse in pairing mode now. Usually you hold its Bluetooth button until a light blinks.') + (fresh.length ? '' : note('Looking for keyboards and mice nearby.')) : b('look', 'Add a keyboard or mouse')) +
-    list('Tap to pair', fresh, d => `<div style="margin-top:9px">${b('pair/' + d.id, 'Pair')}</div>`) };
+    (v.looking ? lead('Put your keyboard or mouse in pairing mode now. Usually you hold its Bluetooth button until a light blinks.') + (fresh.length ? '' : `<p class="note" data-key="heard">${v.heard ? `The Pi hears ${v.heard} Bluetooth devices, but none of them says it is a keyboard or mouse yet. If yours is connected to a computer, tablet or phone, turn Bluetooth off there first.` : 'Listening.'}</p>`) : b('look', 'Add a keyboard or mouse')) +
+    list('Tap to pair', fresh, d => `<div style="margin-top:9px">${b('pair/' + d.id, 'Pair')}</div>`) +
+    (v.looking && v.maybe.length ? list('Not sure what these are', v.maybe, d => `<div class="seg" style="margin-top:8px"><button type="button" data-bt="pair/${d.id}">Pair</button></div>`) + note('Nearest first. Only pair one you know is yours.') : '') };
 }
 
 /* ---------- live pins: switches for what the owner has wired up and named ---------- */
