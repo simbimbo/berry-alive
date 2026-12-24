@@ -886,7 +886,7 @@ class Web(BaseHTTPRequestHandler):
         """The Pi's own terminal app, starting things, and pairing a keyboard or mouse. Only for a visitor on the Pi itself."""
         if not self.on_the_pi(): return self.send({'error': "This only works on the Pi's own screen."}, code=403)
         if SHELF and op == 'shelf': r = SHELF.do(more['what'], mac, more.get('stamp'))        # the demo
-        elif SHELF and op in ('wifi', 'power'): r = SHELF.everyday(op, more)
+        elif SHELF and op in ('wifi', 'power', 'time'): r = SHELF.everyday(op, more)
         else: r = self.pass_on({'op': op, 'id': mac, **more})
         return r if raw else self.send(r, code=409 if 'error' in r else 200)
 
@@ -963,15 +963,15 @@ class Web(BaseHTTPRequestHandler):
             op, _, mac = self.path[15:].partition('/')
             if op not in ('look', 'pair', 'connect', 'forget') or not re.fullmatch(r'(?:[0-9A-F]{2}(?::[0-9A-F]{2}){5})?', mac): return self.send({'error': 'Bad request.'}, code=400)
             return self.ask_desktop(op, mac or None)
-        if self.path.startswith(('/api/wifi/', '/api/power/')) and not LOOK_ONLY:
+        if self.path.startswith(('/api/wifi/', '/api/power/', '/api/time/')) and not LOOK_ONLY:
             kind, _, what = self.path[5:].partition('/')
             n = self.headers.get('Content-Length') or '0'
             try: body = json.loads(self.rfile.read(int(n))) if n.isdigit() and 0 < int(n) < 800 else {}
             except (ValueError, OSError): body = None
-            if not isinstance(body, dict) or what not in (('on', 'join', 'done') if kind == 'wifi' else ('off', 'restart')): return self.send({'error': 'Bad request.'}, code=400)
+            if not isinstance(body, dict) or what not in {'wifi': ('on', 'join', 'done'), 'power': ('off', 'restart'), 'time': ('zone',)}[kind]: return self.send({'error': 'Bad request.'}, code=400)
             if kind == 'power' and self.on_the_pi() and os.path.exists(APPSTORE) and ((self.pass_on({'op': 'state'}, APPSTORE, 60).get('job') or {}).get('step') in ('put', 'out')):
                 return self.send({'error': 'An app is being installed or removed right now. Wait until that is done.'}, code=409)
-            return self.ask_desktop(kind, what=what, **({'name': body.get('name'), 'password': body.get('password')} if what == 'join' else {}))
+            return self.ask_desktop(kind, what=what, **({'name': body.get('name'), 'password': body.get('password')} if what == 'join' else {'name': body.get('name')} if what == 'zone' else {}))
         if self.path.startswith('/api/apps/') and not LOOK_ONLY:
             m = re.fullmatch(r'/api/apps/(start|stop|show|read|run|part|web)/([\w]{1,20})(?:/([0-9a-f]{12}))?', self.path)
             if not m or m[1] == 'web' and int(m[2] if m[2].isdigit() else -1) not in [x['port'] for x in sites()]: return self.send({'error': 'Bad request.'}, code=400)

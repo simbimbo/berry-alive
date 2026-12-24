@@ -2,7 +2,7 @@
 import { esc, post, bytes, bps, n0, big, dur, ago, clock, day, clamp, get } from './lib.js';
 import { chart, FMT, D } from './chart.js';
 import { storePage, getPage, leaveStore } from './store.js';
-import { wifiPage, offPage, hiPage, leaveHome } from './home.js';
+import { wifiPage, offPage, hiPage, timePage, zonePage, leaveHome } from './home.js';
 import { V, N, pinState, stats, usbDevs, ssds, storeFill } from './scene.js';
 
 FMT.bps = bps;
@@ -189,7 +189,7 @@ const pages = {
   listen: s => ({ t: 'What answers on this Pi', h: lead('Programs that other machines can connect to, by port number.') + rows('', (s.conn?.listen || []).map(p => ({ k: PORTS[p] || (p === +location.port ? 'Berry Alive' : 'Port ' + p), v: 'port ' + p, src: '/proc/net/tcp' })), 'Nothing.') + note('Programs that only talk within the Pi are left out.') }),
   screen: s => ({ t: 'Screen', h: rows('', (V.live?.screens || []).map(x => ({ k: x.port, v: x.mode.replace('x', ' × '), src: '/sys/class/drm' }))) + (s.gpu ? nums([[n0(s.gpu.busy), '%', 'graphics busy'], [n0(s.gpu.jobs), '/s', 'drawing jobs']]) + span() + chart({ title: 'Graphics load', m: ['gpu'], unit: '%', max: 100 }) : note('This model does not report how busy its graphics are.')) }),
   insights: s => { const g = {}; (s.ins || []).forEach((i, n) => (g[i.sev] ||= []).push([i, n])); return { t: 'How is my Pi?', h: (s.ins?.length ? '' : lead('It is fine. Nothing needs your attention.')) + ['bad', 'warn', 'info'].filter(k => g[k]).map(k => rows(SEVS[k], g[k].map(([i, n]) => ({ id: i.title, k: i.title, s: i.why, dot: k, go: 'insight:' + n })))).join('') + rows('', [V.live?.check && { k: 'Give it a check-up', go: 'checkup' }, { k: 'Everything that happened', go: 'events' }]) + note('Checked every 5 seconds.') }; },
-  checkup: checkupPage, bluetooth: bluetoothPage, apps: appsPage, store: storePage, wifi: wifiPage, off: offPage,
+  checkup: checkupPage, bluetooth: bluetoothPage, apps: appsPage, store: storePage, wifi: wifiPage, off: offPage, time: timePage, zone: zonePage,
   events: () => { const c = live('ev', 'api/events'); let d = ''; return { t: 'What happened', h: c.v ? c.v.slice().reverse().map(e => { const x = day(e.t), h = x !== d ? `<h2 data-key="${x}" style="margin-top:14px">${x}</h2>` : ''; d = x; return h + `<ul class="rows" data-key="e${e.id}">${row({ k: e.text, v: clock(e.t), dot: e.sev, s: e.raw, go: exists(e.tgt) ? e.tgt : '' })}</ul>`; }).join('') : note('Loading') }; },
   crashing: s => ({ t: 'Crashing services', h: lead('These start, fail and start again.') + rows('', Object.entries(s.crash || {}).map(([k, v]) => ({ k, v: big(v.n) + ' restarts', s: `Last try ${ago(v.t)}`, dot: 'warn', src: 'the restart counter in the system journal' }))) + note('To see why, run this on the Pi: journalctl -u NAME -n 50') }),
   services: () => { const c = live('svc', 'api/services', 8000); return { t: 'Background services', h: c.v ? rows('', c.v.map(x => ({ id: x.n, k: x.n, v: x.ok ? dur(x.cpu_s) + ' work' : 'Failed', s: x.d + (x.rs ? `. Restarted ${x.rs} times` : ''), dot: x.ok ? 'ok' : 'bad', go: x.pid ? 'proc:' + x.pid : '' })), 'None.') : note('Loading') }; },
@@ -200,7 +200,7 @@ const ssd = (s, i) => { const n = ssds(V.live)[i]; return drive(s, n, N['ssd' + 
 
 /* pages that take an argument */
 const args = {
-  hi: hiPage,
+  hi: hiPage, zone: zonePage,
   start: startPage, get: getPage,
   dev: (s, id) => { const u = V.live?.usb.find(x => x.id === id); if (!u) return { t: 'USB device', h: lead('It has been unplugged.') }; const f = u.disk && s.disk?.[u.disk]; return { t: u.name, h: lead(u.what + (u.urbs >= 1 ? ', in use right now.' : ', quiet right now.')) + past(s) + (s.past ? '' : nums([f && rateNum(f.r, 'reading'), f && rateNum(f.w, 'writing'), !f && [n0(u.urbs), '/s', 'transfers'], [...speed(u.mbps).split(' '), 'connection'], [u.ma, 'mA', 'may draw up to']])) + (u.disk ? span() + inOut('Reading and writing, all USB drives', 'usb_r', 'usb_w') + parts(s, u.disk) : '') + rows('Details', [{ k: 'Port', v: u.id }, { k: 'Maker and product code', v: u.vid, src: '/sys/bus/usb/devices/' + u.id }]) }; },
   app: (s, n) => { if (V.live?.demo) { const e = V.live.berry.find(x => x.n === n) || {}; return { t: n, h: nums([[n0(e.cpu, 1), '%', 'of one core'], [...mem(e.mb).split(' '), 'memory'], [e.c, '', e.c > 1 ? 'processes' : 'process']]) }; } const c = live('app' + n, 'api/app?n=' + encodeURIComponent(n), 2000), a = c.v; if (c.e) return { t: n, h: lead(c.e) }; if (!a) return { t: n, h: note('Loading') }; return { t: n === 'Kernel' ? 'Linux kernel' : n, h: (n === 'Kernel' ? lead('The tasks Linux runs for itself.') : '') + nums([[n0(a.cpu, 1), '%', 'of one core'], a.mb >= 1 && [...mem(a.mb).split(' '), 'memory'], [a.n, '', a.n > 1 ? 'processes' : 'process']]) + rows('Processes', a.ps.map(p => ({ id: 'p' + p.pid, k: p.name, v: n0(p.cpu, 1) + '%', s: `${p.mb >= 1 ? mem(p.mb) + ', ' : ''}run by ${p.user}`, bar: p.cpu, c: 'berry', go: 'proc:' + p.pid }))) }; },

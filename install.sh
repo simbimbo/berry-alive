@@ -167,7 +167,7 @@ if [ -n "$STORE" ]; then
   command -v apt-get >/dev/null || fail "The app store needs apt, which this system does not have. Everything else is installed."
   cp install/berry-alive-store.service $UNITS/
   [ -z "$NEWPIN" ] || python3 -B $APP/server/store.py --forget-pin
-  echo "The app store is on. On the Pi's own screen: Apps, then Get more apps."
+  echo "The app store is on. On the Pi's own screen: Get new apps."
 elif [ -e $UNITS/berry-alive-store.service ]; then
   echo "The app store is now off. To keep it, add --store. Apps you added stay."
   systemctl disable --quiet berry-alive-store.service 2>/dev/null || true

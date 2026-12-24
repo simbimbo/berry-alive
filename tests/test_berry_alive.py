@@ -335,6 +335,16 @@ class StartingThings(unittest.TestCase):
 
     def elf(self, machine): return b'\x7fELF\x02\x01\x01' + bytes(11) + bytes([machine, 0]) + bytes(40)
 
+    def test_a_new_browser_does_not_ask_for_a_password(self):
+        new, start = ['/usr/bin/chromium', '--password-store=basic', 'x'], ['/usr/bin/chromium', 'x']
+        self.assertEqual(self.shelf.calm(['vlc']), ['vlc'])
+        os.makedirs(os.path.join(self.shelf.home, '.config/chromium/Default'))
+        self.assertEqual(self.shelf.calm(start), start)
+        os.rmdir(os.path.join(self.shelf.home, '.config/chromium/Default'))
+        self.assertEqual(self.shelf.calm(start), new)
+        os.mkdir(os.path.join(self.shelf.home, '.config/chromium/Default'))
+        self.assertEqual(self.shelf.calm(start), new)
+
     def test_downloads_are_named_for_what_they_are(self):
         self.put('a.py', 'print(1)')
         self.put('b.exe', b'MZ')
@@ -505,6 +515,15 @@ class Everyday(unittest.TestCase):
 
     def test_what_is_refused(self):
         for a, say in ((('Elsewhere', 'longenough'), 'gone'), (('A:B', 'short'), '8'), (('A:B', None), 'needs a password'), (('Work', 'longenough'), 'user name'), (('A:B', 'line\nbreak1'), '8')): self.assertIn(say, self.join(*a)['error'])
+
+    def test_a_time_zone_is_a_place_this_pi_knows(self):
+        did = []
+        with tempfile.TemporaryDirectory() as d:
+            os.mkdir(d + '/Europe')
+            open(d + '/Europe/Paris', 'w').close()
+            z = everyday.Zone(lambda *c: (did.append(c), (True, ''))[1], d)
+            for bad in (None, 'Paris', 'Europe/Nowhere', '../etc/passwd', '-h/X', 'Europe/../Europe/Paris', 'Europe/Paris\n'): self.assertIn('error', z.do(bad))
+            self.assertEqual((z.do('Europe/Paris'), len(did), did[0][-1]), ({'ok': True}, 1, 'Europe/Paris'))
 
     def test_only_off_and_restart(self):
         did = []

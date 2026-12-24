@@ -132,6 +132,7 @@ To update, run `git pull` and then `sudo ./install.sh` again with the same optio
 - **Tap anything.** Every part opens, and most readings tell you where they come from when you tap them.
 - **Tap the berry**, then a bead, to see that program and its processes.
 - **Drag the timeline** at the bottom to rewind the whole picture. It keeps ten-second readings for two days and five-minute readings for a month.
+- **Tap the clock** to choose AM and PM, 24 hours or UTC. On the Pi's own screen you can also tell the Pi where it is.
 - **Plug something in.** It appears with its own cable.
 - **Give it a screen.** On a display attached to the Pi, run `chromium --kiosk 'http://localhost:3141/?kiosk'`. No Chromium on your Pi? `sudo apt install chromium`.
 
@@ -157,7 +158,7 @@ So far it has only been tested on a real **Raspberry Pi 5**. The other drawings 
 - The check-up is the only thing a visitor can start without a code, and anyone on your network can start it. It changes no settings. It writes one 64 MB test file and deletes it, runs one at a time, rests in between, and stops early if the processor reaches 82 °C. Other programs go first while it runs. `--look-only` leaves it out.
 - Only pins you have named at the Pi can be switched. With `--network`, anyone on your network can switch them, without a code. The names are visible on the page. A pin that a driver or another program holds is left alone, as far as the system can tell.
 - The terminal is off unless you turn it on. It is a separate program that runs as you and checks the code itself. Five wrong codes make it pause, and each one after that makes it pause longer. **The page is not encrypted**, so with `--terminal network` someone who can listen in on your network could read the code and what you type. Only use that on a network you trust, and never open it to the internet. Opening it, or trying a wrong code, shows up in the list of what happened.
-- `--screen` also lets your account join Wi-Fi networks and turn the Pi off without a password, through one small rule in `/etc/polkit-1/rules.d`. A Wi-Fi password goes straight to the Pi's own network settings. It is never part of a command, a recording or a log.
+- `--screen` also lets your account join Wi-Fi networks, choose the time zone and turn the Pi off without a password, through one small rule in `/etc/polkit-1/rules.d`. A Wi-Fi password goes straight to the Pi's own network settings. It is never part of a command, a recording or a log.
 - Other web pages cannot start anything behind your back. The server only accepts these requests from its own page.
 - It runs as a throwaway system account that can write only to its own recordings.
 - `--folders` adds a second small service that can read folder sizes everywhere but has no network access. With it, folder names inside home folders become visible on the page. Folders for keys and passwords stay hidden.
@@ -181,7 +182,7 @@ Demo mode shows made-up readings, so you can work on the page without a Pi. The 
 | `server/pins.py` | Live pins, and the `berry-pin` command |
 | `server/launch.py`, `server/windows.py` | Finds and explains what can be started, and places its windows |
 | `server/store.py`, `store/apps.json` | The app store: the PIN and installing, and the list of apps |
-| `server/everyday.py` | Joining Wi-Fi, and turning the Pi off |
+| `server/everyday.py` | Joining Wi-Fi, the time zone, and turning the Pi off |
 | `examples/` | Small programs to start and to change |
 | `server/desktop.py`, `server/bluetooth.py` | For hands on the Pi's own screen: the real terminal app, and pairing a keyboard or mouse |
 | `server/terminal.py` | The terminal: the code and the shell |

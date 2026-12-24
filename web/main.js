@@ -74,7 +74,7 @@ function greet() { if (greeted) return; greeted = true; if (simple && here && !o
 let queued = 0;
 function render() { if (!V.S) return; if (simple && !stack.length) { const h = home(V.S), was = $('#hero').offsetHeight; morph($('#hero'), h.hero); morph($('#tiles'), h.tiles); if ($('#hero').offsetHeight !== was) show(); return; } if (!stack.length) return; const p = page(stack.at(-1), V.S); $('#ititle').textContent = p.t; morph($('#ibody'), p.h); $('#back').hidden = stack.length < 2; $('#ibody').querySelectorAll('canvas[data-chart]').forEach(paint); }
 onData(() => { if (!queued) { queued = 1; requestAnimationFrame(() => { queued = 0; render(); }); } });
-const press = e => { const b = e.target.closest('button'); if (!b) return; const d = b.dataset; if (d.go) go(d.go); else if (d.home) homeTap(d.home, { first: id => { stack.length = 0; go(id); }, home: () => view('home'), inside: () => view('inside') }); else if (d.sw) flick(b); else if (d.bt) bluetooth(d.bt); else if (d.app) launch(d.app, b); else if (d.store) storeTap(d.store); else if (d.more) more(d.more); else if (d.check) { if (d.check === 'start') seek(null); checkup(d.check); } else if (d.src) { toggleSrc(d.src); render(); } else if (d.span) { D.span = d.span; render(); } else if (d.pin) { V.pin = +d.pin; render(); } };
+const press = e => { const b = e.target.closest('button'); if (!b) return; const d = b.dataset; if (d.go) go(d.go); else if (d.home) homeTap(d.home, { first: id => { stack.length = 0; go(id); }, home: () => view('home'), inside: () => view('inside'), clock: header, back: n => { while (n-- && stack.length > 1) stack.pop(); drop(); show(); } }); else if (d.sw) flick(b); else if (d.bt) bluetooth(d.bt); else if (d.app) launch(d.app, b); else if (d.store) storeTap(d.store); else if (d.more) more(d.more); else if (d.check) { if (d.check === 'start') seek(null); checkup(d.check); } else if (d.src) { toggleSrc(d.src); render(); } else if (d.span) { D.span = d.span; render(); } else if (d.pin) { V.pin = +d.pin; render(); } };
 $('#ibody').addEventListener('click', press); $('#hello').addEventListener('click', press);
 $('#back').onclick = () => { back(); };
 $('#close').onclick = () => { close(); };
@@ -83,6 +83,7 @@ $('#check').onclick = () => { stopPlay(); seek(null); go('checkup', 'root'); };
 const shell = async () => { if (isOpen()) closeTerm(); else { if (await openDesktop().catch(() => false)) return; stopPlay(); stack.length = 0; openTerm(); } show(); };
 $('#shell').onclick = shell; onMove(() => { if (V.live) show(); });
 $('#apps').onclick = () => { stopPlay(); seek(null); stack.at(-1) === 'apps' ? close() : go('apps', 'root'); };
+$('#clock').onclick = () => { stack.at(-1) === 'time' ? close() : stack.some(x => x.startsWith('hi:')) ? go('time') : go('time', 'root'); };
 $('#say').onclick = () => { go('insights', 'root'); };
 
 /* ---------- live pins ---------- */
@@ -96,7 +97,7 @@ $('#switches').onclick = e => { const b = e.target.closest('[data-sw]'); if (b) 
 /* ---------- top line ---------- */
 function header() {
   const s = V.S, b = $('#say'), say = (k, t) => { b.dataset.s = k; b.lastElementChild.textContent = t; };
-  $('#clock').textContent = s ? clock(cursor ?? Date.now() / 1000, cursor == null && innerWidth > 600) : ''; $('#demo').hidden = !V.live?.demo;
+  const now = s ? clock(cursor ?? Date.now() / 1000, cursor == null && innerWidth > 600) : ''; $('#clock').textContent = now; $('#clock').setAttribute('aria-label', 'Time: ' + now); $('#demo').hidden = !V.live?.demo;
   $('#shell').hidden = !V.live?.terminal; $('#apps').hidden = !V.live?.apps; const ck = V.live?.check; $('#check').hidden = !ck; $('#check').classList.toggle('on', !!ck?.on); $('#check').textContent = ck?.on ? 'Checking' : 'Check-up';
   if (cursor == null) $('#live').textContent = online ? 'Live' : 'Not live';
   if (!online) return say('off', V.live ? 'Lost contact with the Pi. Trying again.' : 'Connecting to the Pi');
@@ -165,7 +166,7 @@ function toast(text, c, then) { const b = document.createElement('button'); b.ty
 function happened(list) {
   for (const e of list) {
     const c = SEV[e.sev] || C.gold, id = nodeOf(e.tgt); if (N[id]) Sc.ripple(id, c);
-    toast(e.text, c, () => { go(exists(e.tgt) ? e.tgt : 'events', 'root'); });
+    if (!simple || e.sev === 'bad' || e.sev === 'warn') toast(e.text, c, () => { go(exists(e.tgt) ? e.tgt : 'events', 'root'); });
   }
 }
 

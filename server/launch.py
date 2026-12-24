@@ -365,6 +365,19 @@ class Shelf:
         os.chmod(path, os.stat(path).st_mode | 0o100)     # a downloaded program is not marked as one
         return [path] + (['--appimage-extract-and-run'] if k == 'appimage' and not shutil.which('fusermount') else [])
 
+    def calm(self, command):
+        """Chromium asks a newcomer to invent or type a "keyring" password before it shows anything. If it was never used here, it starts
+        without one, and keeps doing so. A browser that somebody already uses is left as it is: it may have saved things behind that password."""
+        if not command or os.path.basename(command[0]) not in ('chromium', 'chromium-browser'): return command
+        ours = os.path.join(self.home, '.config/chromium/berry-alive')
+        if not os.path.exists(ours):
+            if os.path.exists(os.path.join(os.path.dirname(ours), 'Default')): return command
+            try:
+                os.makedirs(os.path.dirname(ours), 0o700, exist_ok=True)
+                open(ours, 'w').close()
+            except OSError: return command
+        return [command[0], '--password-store=basic'] + command[1:]
+
     def browser(self, url):
         b = next((b for b in ('chromium', 'chromium-browser', 'firefox', 'firefox-esr') if shutil.which(b)), None)
         if not b: return None
@@ -399,7 +412,7 @@ class Shelf:
             if what == 'start':
                 if i not in self.apps(): self.read = 0.0  # it may have been installed a moment ago
                 a = self.apps().get(i)
-                return self.go(i, a['name'], words(a['exec'], name=a['name']), self.home, a['terminal']) if a else {'error': 'That app is not there any more.'}
+                return self.go(i, a['name'], self.calm(words(a['exec'], name=a['name'])), self.home, a['terminal']) if a else {'error': 'That app is not there any more.'}
             path = self.path(i)
             if not path: return {'error': 'That is not there any more.'}
             if what == 'read':

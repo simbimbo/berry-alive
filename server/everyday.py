@@ -1,9 +1,10 @@
-"""Joining a Wi-Fi network, and turning the Pi off or restarting it. Part of the helper for hands on the Pi's own screen (desktop.py),
+"""Joining a Wi-Fi network, choosing the time zone, and turning the Pi off or restarting it. Part of the helper for hands on the Pi's own screen (desktop.py),
 so it runs as the person whose desktop that is. NetworkManager and systemd do the work, and decide if that person may.
 
 A Wi-Fi password goes to NetworkManager's own tool through its input. It is never part of a command, which other programs could read,
 and it is not kept or written down here.
 """
+import os
 import re
 import shutil
 import subprocess
@@ -99,6 +100,16 @@ class Wifi:
                 if self.job and self.job['done']: self.job = None
             return {'ok': True}
         return {'error': 'Bad request.'}
+
+
+class Zone:
+    """The Pi's time zone. A new Pi does not know where it is, and then every clock on it is wrong."""
+    def __init__(self, run=run, places='/usr/share/zoneinfo'): self.run, self.places = run, places
+
+    def do(self, name):
+        if not isinstance(name, str) or not re.fullmatch(r'[A-Z][A-Za-z_-]{1,20}(?:/[A-Z][A-Za-z_-]{1,30}){1,2}', name) or not os.path.isfile(os.path.join(self.places, name)): return {'error': 'This Pi does not know that place. Choose a city near it.'}
+        ok, _ = self.run('timedatectl', '--no-ask-password', 'set-timezone', name)
+        return {'ok': True} if ok else {'error': 'This Pi does not let Berry Alive change the time zone.'}
 
 
 class Power:

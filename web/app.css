@@ -20,7 +20,7 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;touch-
 #say[data-s=warn] i{background:var(--warn);border-radius:2px;transform:rotate(45deg)}#say[data-s=bad] i{background:var(--bad);border-radius:2px;transform:rotate(45deg)}
 #say[data-s=ok] i{background:var(--ok)}#say[data-s=info] i{background:var(--usb)}
 #say[data-s=off] i{background:none;border:2px dashed var(--bad)}
-#clock{font:500 21px/1 Saira;font-variant-numeric:tabular-nums;white-space:nowrap}
+#clock{background:none;border:0;padding:0;min-height:44px;color:inherit;cursor:pointer;font:500 21px/1 Saira;font-variant-numeric:tabular-nums;white-space:nowrap}
 #tohome,#apps,#check{padding:7px 12px;min-height:36px;border-radius:4px;background:var(--btn);white-space:nowrap}#check{background:var(--berry);color:#2a0716;font-weight:700}#check.on{background:var(--gold);color:#241102}
 #layers{position:fixed;left:10px;bottom:calc(var(--botH) + 10px);display:flex;gap:6px;z-index:4;max-width:calc(100vw - 20px);overflow-x:auto;scrollbar-width:none}
 #layers button{display:flex;align-items:center;gap:7px;padding:8px 11px;border-radius:4px;background:var(--bar);font-size:14px;white-space:nowrap}
@@ -162,3 +162,4 @@ body.simple #insp{bottom:0}body.simple.wide #insp{width:100vw;border-left:0}body
 .net .bars{width:30px;height:26px;stroke:none;fill:var(--silk);grid-row:1/3;justify-self:center}
 .typed{min-height:46px;padding:9px 13px;border-radius:7px;background:#000;font:20px/1.4 "DejaVu Sans Mono",Menlo,monospace;overflow-wrap:anywhere;white-space:pre-wrap}.typed i{display:inline-block;width:2px;height:22px;background:var(--berry);vertical-align:-4px;margin-left:2px}
 .kb{display:grid;gap:5px}.kb div{display:flex;gap:5px;justify-content:center}.kb button{flex:1 1 0;max-width:110px;height:min(52px,10.2vh);border-radius:6px;background:var(--btn);font:500 22px/1 Saira}.kb button:active{background:var(--mask3)}.kb .w{flex:1.6 1 0;max-width:170px;background:var(--mask2);font-size:18px}.kb .sp{flex:5 1 0;max-width:none;font-size:17px;color:var(--mute)}.kb .lit{background:var(--gold);color:#241102}.kb .go{background:var(--berry);color:#2a0716;font-weight:700;overflow:visible}
+.dl.pick{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:4px}.dl.pick :is(b,p){margin:0;align-self:flex-start}.dl.pick.on{box-shadow:inset 0 0 0 2px var(--ok)}

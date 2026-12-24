@@ -43,7 +43,7 @@ def in_terminal(name, command, result):
 
 
 def serve(show, path, bt=None, shelf=None):
-    bt, wifi, power = bt or Bluetooth(), everyday.Wifi(), everyday.Power()
+    bt, wifi, zone, power = bt or Bluetooth(), everyday.Wifi(), everyday.Zone(), everyday.Power()
     class Handler(socketserver.StreamRequestHandler):
         def handle(self):
             try:
@@ -51,6 +51,7 @@ def serve(show, path, bt=None, shelf=None):
                 if q['op'] == 'open': r = show() or {'ok': True}
                 elif q['op'] == 'shelf': r = shelf.do(q['what'], q.get('id'), q.get('stamp'))
                 elif q['op'] == 'wifi': r = {**wifi.state(), 'off': power.can()} if q.get('what') is None else wifi.do(q)
+                elif q['op'] == 'time': r = zone.do(q.get('name'))
                 elif q['op'] == 'power': r = power.do(q.get('what'))
                 else: r = bt.state() if q['op'] == 'state' else bt.do(q['op'], q.get('id'))
                 self.wfile.write(json.dumps(r).encode() + b'\n')
