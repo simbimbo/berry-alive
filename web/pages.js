@@ -1,5 +1,5 @@
 /* The details panel: one page per part. Each page is a function of the state, so it works live and in recordings. */
-import { esc, post, bytes, bps, n0, big, dur, ago, clock, day, clamp, get } from './lib.js';
+import { tick, esc, post, bytes, bps, n0, big, dur, ago, clock, day, clamp, get } from './lib.js';
 import { chart, FMT, D } from './chart.js';
 import { storePage, getPage, leaveStore } from './store.js';
 import { wifiPage, offPage, hiPage, timePage, zonePage, updatePage, countryPage, keyboardPage, passwordPage, noPassword, leaveHome } from './home.js';
@@ -28,7 +28,7 @@ export const cache = {}; let refresh = () => { };
 export const onData = f => { refresh = f; };
 export const redraw = () => refresh();
 export const drop = () => { oops = ''; leaveStore(); leaveHome(); for (const k in cache) if (/^(proc|app|look)/.test(k)) delete cache[k]; };
-export const live = (k, u, every = 4000) => { const c = cache[k] ||= { t: 0 }; if (Date.now() - c.t > every && !c.busy) { c.busy = 1; get(u).then(v => { c.v = v; c.e = null; }, e => { c.e = e.message; }).finally(() => { c.t = Date.now(); c.busy = 0; refresh(); }); } return c; };
+export const live = (k, u, every = 4000) => { const c = cache[k] ||= { t: 0 }; if (tick() - c.t > every && !c.busy) { c.busy = 1; get(u).then(v => { c.v = v; c.e = null; }, e => { c.e = e.message; }).finally(() => { c.t = tick(); c.busy = 0; refresh(); }); } return c; };
 const lately = t => { const e = (live('ev', 'api/events').v || []).filter(x => t.includes(x.tgt.split(':')[0])).slice(-6).reverse(); return rows('Lately', e.map(x => ({ id: 'e' + x.id, k: x.text, v: ago(x.t), dot: x.sev }))); };
 
 const mem = mb => mb >= 1000 ? n0(mb / 1000, 1) + ' GB' : mb >= 1 ? n0(mb) + ' MB' : '–';
@@ -98,7 +98,7 @@ function bluetoothPage() {
 /* ---------- apps, downloads and web pages: what can be started ---------- */
 export const launch = async (what, b) => {
   if (b.dataset.busy) return; b.dataset.busy = 1; setTimeout(() => { delete b.dataset.busy; }, 1200); oops = '';
-  try { await post('api/apps/' + what); } catch (e) { oops = e.message; } for (const k in cache) if (/^(shelf|look)/.test(k)) cache[k].t = Math.min(cache[k].t, Date.now() - 1e6); refresh(); setTimeout(() => { if (cache.shelf) cache.shelf.t = 0; for (const k in cache) if (k.startsWith('look')) cache[k].t = 0; refresh(); }, 700);
+  try { await post('api/apps/' + what); } catch (e) { oops = e.message; } for (const k in cache) if (/^(shelf|look)/.test(k)) cache[k].t = Math.min(cache[k].t, tick() - 1e6); refresh(); setTimeout(() => { if (cache.shelf) cache.shelf.t = 0; for (const k in cache) if (k.startsWith('look')) cache[k].t = 0; refresh(); }, 700);
 };
 const TAG = { py: ['Py', 'net'], sh: ['>_', 'compute'], jar: ['Jar', 'power'], elf: ['Run', 'compute'], appimage: ['App', 'compute'], html: ['Web', 'usb'], deb: ['Get', 'power'], zip: ['Zip', 'power'], project: ['Kit', 'net'], node: ['JS', 'net'], video: ['\u25b6', 'storage'], audio: ['\u266a', 'storage'], image: ['Pic', 'storage'], pdf: ['Pdf', 'usb'], text: ['Txt', 'usb'] };
 const tag = k => { const [t, c] = TAG[k] || ['?', '']; return `<i class="tag" style="font-style:normal${c ? `;--c:var(--${c})` : ''}">${esc(t)}</i>`; }, act = (what, text, cls = 'do') => `<button type="button" class="${cls}" data-key="${esc(what.split('/')[0])}" data-app="${esc(what)}" data-own="data-busy">${esc(text)}</button>`;
