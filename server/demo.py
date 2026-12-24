@@ -110,6 +110,25 @@ class Demo:
         shelf.everyday = lambda op, q: {**wifi.state(), 'off': True, 'clock': not os.environ.get('BERRY_DEMO_CLOCK')} if op == 'wifi' and q.get('what') is None else wifi.do(q) if op == 'wifi' else {'ok': True}
         return shelf
 
+    def first(self, path):
+        """The first start of a ready-made card. Nothing is really set."""
+        import firststart
+        known = {'US': 'United States', 'GB': 'Britain (UK)', 'DE': 'Germany', 'FR': 'France', 'CA': 'Canada', 'AU': 'Australia', 'ES': 'Spain', 'IN': 'India'}
+        class Card(firststart.First):
+            def __init__(self): self.owner, self.settings, self.lock, self.busy, self.names, self.keys, self.now, self.code, self.new = 'me', '', threading.Lock(), False, known, {'us': 'English (US)', 'gb': 'English (UK)', 'de': 'German', 'fr': 'French', 'es': 'Spanish'}, 'us', None, True
+            zones = {'US': [1, 2], 'CA': [1, 2], 'AU': [1, 2], 'ES': [1, 2]}
+            def country(self): return self.code
+            def find(self, *a): return self.now
+            def fresh(self): return self.new
+            def tool(self, what, v):
+                if what == 'do_wifi_country': self.code = v
+                else: self.now = v
+                return True
+            def run(self, *c, say=None):
+                if c[0] == 'chpasswd': self.new = False
+                return True, ''
+        return firststart.serve(Card(), path)
+
     def store(self):
         """The app store, with a library in which nothing is real."""
         import store

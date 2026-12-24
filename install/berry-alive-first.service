@@ -1,0 +1,14 @@
+# Optional (install.sh --card). For a card that came with Berry Alive on it: lets the person at the Pi's own screen choose the country,
+# the keyboard and a first password. Those are settings of the whole Pi, so this runs as root. It listens only on a socket file on this Pi.
+[Unit]
+Description=Berry Alive first start
+Documentation=file:/opt/berry-alive/README.md
+
+[Service]
+ExecStart=/usr/bin/python3 -B /opt/berry-alive/server/firststart.py
+RuntimeDirectory=berry-alive-first
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

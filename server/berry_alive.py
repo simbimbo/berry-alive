@@ -48,6 +48,7 @@ TERMINAL = os.environ.get('BERRY_TERMINAL') or '/run/berry-alive-terminal/socket
 DESKTOP = os.environ.get('BERRY_DESKTOP') or '/run/berry-alive-desktop/socket'       # the helper for hands on the Pi's own screen (desktop.py)
 APPSTORE = os.environ.get('BERRY_STORE') or '/run/berry-alive-store/socket'          # the app store, if the owner turned it on (store.py)
 UPDATES = os.environ.get('BERRY_UPDATE') or '/run/berry-alive-update/socket'          # one-tap updates, if the owner turned them on (update.py)
+FIRST = os.environ.get('BERRY_FIRST') or '/run/berry-alive-first/socket'               # the first start of a ready-made card (firststart.py)
 VERSION = '0.3.0'
 
 HZ, PAGE = os.sysconf('SC_CLK_TCK'), os.sysconf('SC_PAGE_SIZE')
@@ -929,6 +930,13 @@ class Web(BaseHTTPRequestHandler):
         r = self.pass_on({'op': op}, UPDATES)
         self.send(r, code=409 if 'error' in r else 200)
 
+    def ask_first(self, op, i=None):
+        """Country, keyboard and first password on a ready-made card, only from the Pi's own screen. firststart.py checks them."""
+        if not self.on_the_pi(): return self.send({'error': "This only works on the Pi's own screen."}, code=403)
+        if not os.path.exists(FIRST): return self.send({'off': True} if op == 'state' else {'error': 'This is not available right now.'}, code=200 if op == 'state' else 404)
+        r = self.pass_on({'op': op, 'id': i}, FIRST, 70)
+        self.send(r, code=409 if 'error' in r else 200)
+
     def busy(self):
         """Something is being installed, so this is no time to turn off or to start another installation."""
         if os.path.exists(APPSTORE) and (self.pass_on({'op': 'state'}, APPSTORE, 60).get('job') or {}).get('step') in ('put', 'out'): return 'An app is being installed or removed right now. Wait until that is done.'
@@ -985,6 +993,11 @@ class Web(BaseHTTPRequestHandler):
             wait = kind == 'power' and self.on_the_pi() and self.busy()
             if wait: return self.send({'error': wait}, code=409)
             return self.ask_desktop(kind, what=what, **({'name': body.get('name'), 'password': body.get('password')} if what == 'join' else {'name': body.get('name')} if what == 'zone' else {}))
+        if self.path in ('/api/first/country', '/api/first/keyboard', '/api/first/password') and not LOOK_ONLY:
+            n = self.headers.get('Content-Length') or ''
+            try: body = json.loads(self.rfile.read(int(n))) if n.isdigit() and int(n) < 500 else None
+            except (ValueError, OSError): body = None
+            return self.ask_first(self.path[11:], body.get('id')) if isinstance(body, dict) else self.send({'error': 'Bad request.'}, code=400)
         if self.path in ('/api/update/go', '/api/update/seen') and not LOOK_ONLY:
             wait = self.path.endswith('go') and self.on_the_pi() and self.busy()
             return self.send({'error': wait}, code=409) if wait else self.ask_update(self.path[12:])
@@ -1029,6 +1042,7 @@ class Web(BaseHTTPRequestHandler):
         if path.startswith('/api/store/look/') and not LOOK_ONLY: return self.ask_store({'op': 'look', 'id': path[16:]})
         if path == '/api/bluetooth' and not LOOK_ONLY: return self.ask_desktop('state')
         if path == '/api/update' and not LOOK_ONLY: return self.ask_update('state')
+        if path == '/api/first' and not LOOK_ONLY: return self.ask_first('state')
         if path == '/api/wifi' and not LOOK_ONLY: return self.ask_desktop('wifi')
         if path == '/api/terminal': return self.send({'error': 'This Pi is set to look only.'}) if LOOK_ONLY else self.send({'desktop': True}) if self.on_the_pi() and not SHELF and os.path.exists(DESKTOP) else self.ask_terminal('hello')
         if path == '/api/checkups': return self.send(CHECK.past if CHECK else [])
@@ -1071,7 +1085,7 @@ class Server(ThreadingHTTPServer):
 
 
 def main():
-    global H, CHECK, PINS, TERMINAL, SHELF, APPSTORE, UPDATES
+    global H, CHECK, PINS, TERMINAL, SHELF, APPSTORE, UPDATES, FIRST
     demo = None
     if '--demo' in sys.argv:
         import demo as demo_module
@@ -1086,6 +1100,8 @@ def main():
         threading.Thread(target=store.serve(demo.store(), APPSTORE).serve_forever, daemon=True).start()
         UPDATES = TERMINAL + '-update'
         threading.Thread(target=demo.updates(UPDATES).serve_forever, daemon=True).start()
+        FIRST = TERMINAL + '-first'
+        if os.environ.get('BERRY_DEMO_FIRST'): threading.Thread(target=demo.first(FIRST).serve_forever, daemon=True).start()      # a card that starts for the first time
         pretend = terminal.Terminal('00:' + terminal.fingerprint('12345678', b'\0'), True, [sys.executable, '-B', os.path.join(ROOT, 'server', 'demo_shell.py')])
         threading.Thread(target=terminal.serve(pretend, TERMINAL).serve_forever, daemon=True).start()
         threading.Thread(target=fast, args=(demo.read, False), daemon=True).start()

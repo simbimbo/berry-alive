@@ -1,5 +1,6 @@
 """Run with: python3 -m unittest discover tests"""
 import contextlib
+import getpass
 import hashlib
 import http.client
 import io
@@ -22,6 +23,7 @@ import checkup  # noqa: E402
 import demo  # noqa: E402
 import desktop  # noqa: E402
 import everyday  # noqa: E402
+import firststart  # noqa: E402
 import launch  # noqa: E402
 import pins  # noqa: E402
 import store  # noqa: E402
@@ -986,6 +988,57 @@ class Terminals(unittest.TestCase):
     def test_the_screen(self):
         r = subprocess.run(['node', os.path.join(ROOT, 'tests', 'vt_test.mjs')], capture_output=True, text=True, timeout=30)
         self.assertEqual(r.returncode, 0, r.stderr)
+
+
+class FirstStart(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        def put(name, text):
+            with open(os.path.join(self.dir.name, name), 'w') as f: f.write(text)
+            return os.path.join(self.dir.name, name)
+        self.did, self.status = [], 'me L 2026-12-24 0 99999 7 -1'
+        def run(*c, say=None, env=None):
+            self.did.append((c, say))
+            if c[0] == 'raspi-config' and c[2] == 'do_wifi_country': put('boot', 'quiet cfg80211.ieee80211_regdom=' + c[3])
+            if c[0] == 'chpasswd': self.status = 'me P 2026-12-24 0 99999 7 -1'
+            return True, self.status if c[0] == 'passwd' else ''
+        self.first = firststart.First(getpass.getuser(), run, put('boot', 'quiet splash'), put('names', '# x\nDE\tGermany\nFR\tFrance\nJP\tJapan\n'),
+                                      put('zones', 'DE\t+1\tEurope/Berlin\nDE\t+1\tEurope/Busingen\nFR\t+1\tEurope/Paris\n'), put('keys', '! model\n  pc105 Generic\n\n! layout\n  de              German\n  us              English (US)\n  custom          Own\n\n! variant\n  nodeadkeys      de: x\n'), put('kb', 'XKBMODEL="pc105"\nXKBLAYOUT="us"\n'))
+
+    def rest(self):
+        for _ in range(200):
+            if not self.first.busy: break
+            time.sleep(.01)
+
+    def test_nothing_is_chosen_at_first(self):
+        s = self.first.do({'op': 'state'})
+        self.assertEqual((s['country'], s['keyboard'], s['fresh'], s['keyboards']), (None, 'us', True, [['us', 'English (US)'], ['de', 'German']]))
+
+    def test_a_country_brings_its_keyboard_and_its_only_time_zone(self):
+        self.assertEqual(self.first.do({'op': 'country', 'id': 'FR'}), {'ok': True, 'zones': 1})
+        self.rest()
+        self.assertEqual([c for c, _ in self.did], [('raspi-config', 'nonint', 'do_wifi_country', 'FR'), ('timedatectl', 'set-timezone', 'Europe/Paris'), ('raspi-config', 'nonint', 'do_configure_keyboard', 'fr')])
+        self.assertEqual(self.first.do({'op': 'state'})['country'], 'FR')
+        self.did.clear()
+        self.assertEqual(self.first.do({'op': 'country', 'id': 'DE'})['zones'], 2)
+        self.rest()
+        self.assertNotIn('timedatectl', [c[0] for c, _ in self.did])
+
+    def test_only_what_this_pi_knows(self):
+        for op, v in (('country', 'XX'), ('country', 'DE; rm'), ('country', None), ('keyboard', 'custom'), ('keyboard', '-h'), ('keyboard', 'us"'), ('halt', 'x'), ('password', 'short'), ('password', 'a line\nroot:x12345'), ('password', None)):
+            self.assertIn('error', self.first.do({'op': op, 'id': v}))
+        self.assertEqual([c for c, _ in self.did if c[0] != 'passwd'], [])
+
+    def test_a_password_can_be_chosen_once_and_stays_out_of_commands(self):
+        self.assertEqual(self.first.do({'op': 'password', 'id': 'top secret: 1'}), {'ok': True})
+        self.assertIn('already has a password', self.first.do({'op': 'password', 'id': 'another one'})['error'])
+        self.assertEqual([(c, say) for c, say in self.did if c[0] == 'chpasswd'], [(('chpasswd',), getpass.getuser() + ':top secret: 1\n')])
+        self.assertFalse([c for c, _ in self.did if any('secret' in x for x in c)])
+        self.assertNotIn('secret', json.dumps(self.first.do({'op': 'state'})))
+
+    def test_in_doubt_there_is_a_password(self):
+        for self.status in ('', 'me NP 2026', 'me P 2026'): self.assertFalse(self.first.fresh())
 
 
 class Installing(unittest.TestCase):
