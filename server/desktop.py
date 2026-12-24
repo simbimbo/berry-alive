@@ -1,22 +1,27 @@
 #!/usr/bin/env python3
-"""What only hands on the Pi's own screen can do: open the Pi's own terminal app, with a keyboard for fingers under it, and pair a
-Bluetooth keyboard or mouse (bluetooth.py).
+"""What only hands on the Pi's own screen can do: open the Pi's own terminal app, with a keyboard for fingers under it, start apps
+and downloads (launch.py), and pair a Bluetooth keyboard or mouse (bluetooth.py).
 
 Runs as the person whose desktop is on the screen, and only if they start it. The web server passes requests on only for
 a visitor on the Pi itself. Nothing can be typed into the terminal through here.
 
-On an X11 desktop the terminal and the keyboard share the screen, with a button that goes back to Berry Alive. On a Wayland
-desktop it only opens the terminal, and the desktop's own keyboard and window buttons are used.
+On an X11 desktop everything that is started shares the screen with a bar at the bottom that goes back to Berry Alive, and an X
+that closes it. On a Wayland desktop things are only started, and the desktop's own keyboard and window buttons are used.
 """
 import json
 import os
+import queue
+import shlex
 import shutil
 import signal
 import socketserver
 import subprocess
 import sys
 import threading
+import time
 
+import launch
+import windows
 from bluetooth import Bluetooth
 
 APPS = (('lxterminal', ['--no-remote']), ('xfce4-terminal', ['--disable-server']), ('x-terminal-emulator', []), ('xterm', []))
@@ -29,13 +34,20 @@ KEYSYMS = {'!': 'exclam', '@': 'at', '#': 'numbersign', '$': 'dollar', '%': 'per
 def app(): return next(([a] + extra for a, extra in APPS if shutil.which(a)), None)
 
 
-def serve(show, path, bt=None):
+def in_terminal(name, command, result):
+    """A terminal window that runs one program, and stays open until the person has read how it ended."""
+    t, run = app(), [sys.executable, '-B', os.path.join(launch.HERE, 'launch.py'), '--inside', result, name] + command
+    return t + ['-e', shlex.join(run)] if t[0] == 'lxterminal' else t + ['-x'] + run if t[0] == 'xfce4-terminal' else t + ['-e'] + run
+
+
+def serve(show, path, bt=None, shelf=None):
     bt = bt or Bluetooth()
     class Handler(socketserver.StreamRequestHandler):
         def handle(self):
             try:
                 q = json.loads(self.rfile.readline(1000))
                 if q['op'] == 'open': r = show() or {'ok': True}
+                elif q['op'] == 'shelf': r = shelf.do(q['what'], q.get('id'), q.get('stamp'))
                 else: r = bt.state() if q['op'] == 'state' else bt.do(q['op'], q.get('id'))
                 self.wfile.write(json.dumps(r).encode() + b'\n')
             except (OSError, ValueError, KeyError, TypeError, AttributeError): pass
@@ -47,19 +59,92 @@ def serve(show, path, bt=None):
     threading.Thread(target=s.serve_forever, daemon=True).start()
 
 
-class Screen:
-    """The terminal on top, the keyboard under it."""
+class Job:
+    """One thing that was started, and how it ended."""
+    def __init__(self, i, name, command, folder, terminal, before=()):
+        self.before = before                              # the windows that were already there
+        self.id, self.name, self.terminal, self.wins, self.asked, self.since = i, name, terminal, {}, 0.0, time.monotonic()
+        self.big, self.result, self.tail, self.checked, self.left = terminal, None, None, 0.0, True
+        if terminal and command:
+            self.result = os.path.join(launch.rundir(), i)
+            if os.path.exists(self.result): os.unlink(self.result)
+            command = in_terminal(name, command, self.result)
+        env = {k: v for k, v in os.environ.items() if not k.startswith('BERRY_')}
+        self.p = subprocess.Popen(command or app(), cwd=folder, env=env, start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL if terminal else subprocess.PIPE)
+        if not terminal: self.tail = launch.Tail(self.p.stderr)
+
+    def alive(self):
+        if self.p.poll() is None: return True
+        if time.monotonic() - self.checked > .5: self.checked, self.left = time.monotonic(), bool(windows.session(self.p.pid))      # some programs pass the work on and leave
+        return self.left
+
+    def end(self):
+        """Ends everything that belongs to it: politely, and after three seconds for good."""
+        def all_of(how):
+            for pid in windows.session(self.p.pid):
+                try: os.kill(pid, how)
+                except OSError: pass
+        all_of(signal.SIGTERM)
+        all_of(signal.SIGHUP)
+
+        def rest():
+            time.sleep(3)
+            all_of(signal.SIGKILL)
+            self.p.wait()
+        threading.Thread(target=rest, daemon=True).start()
+
+    def note(self):
+        """One plain sentence, or nothing if there is nothing to tell."""
+        if self.result:
+            try:
+                with open(self.result) as f: return json.load(f)
+            except (OSError, ValueError): return None
+        if not self.tail: return None
+        ok, say, fix = launch.explain(self.tail.end(), self.p.returncode)
+        return None if ok else {'ok': ok, 'say': say, 'fix': fix}
+
+
+class Plain:
+    """Starts and stops things, and leaves the windows to the desktop."""
+    def __init__(self): self.jobs, self.notes = {}, {}
+
+    def there(self): return ()
+
+    def running(self): return {k: j.name for k, j in list(self.jobs.items())}
+
+    def start(self, i, name, command, folder, terminal):
+        self.tidy()
+        if i not in self.jobs: self.begin(i, name, command, folder, terminal)
+
+    def begin(self, i, name, command, folder, terminal):
+        self.notes.pop(i, None)
+        try: self.jobs[i] = Job(i, name, command, folder, terminal, self.there())
+        except OSError as e: self.notes[i] = dict(zip(('ok', 'say', 'fix'), launch.explain(e.strerror or '', 1)))
+
+    def stop(self, i):
+        if j := self.jobs.pop(i, None): j.end()
+
+    def tidy(self):
+        for i, j in list(self.jobs.items()):
+            if not j.alive():
+                if n := j.note(): self.notes[i] = n
+                self.jobs.pop(i, None)
+
+
+class Screen(Plain):
+    """What was started on top, the bar and the keyboard under it."""
     def __init__(self):
+        super().__init__()
         import tkinter as tk
-        self.tk, self.root, self.ask = tk, tk.Tk(), threading.Event()
+        self.tk, self.root, self.todo = tk, tk.Tk(), queue.SimpleQueue()
         self.w, self.h = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
-        self.p, self.win, self.layer, self.ctrl, self.big, self.shown = None, None, 'abc', False, True, False
-        self.x = subprocess.Popen(['xdotool', '-'], stdin=subprocess.PIPE, text=True, bufsize=1)
+        self.x, self.layer, self.ctrl, self.cur, self.at = windows.Windows(), 'abc', False, None, 0.0
+        self.keys = subprocess.Popen(['xdotool', '-'], stdin=subprocess.PIPE, text=True, bufsize=1)
         self.root.withdraw()
         self.root.overrideredirect(True)
         self.root.configure(bg='#120919')
         self.frame = None
-        self.shut = tk.Toplevel(self.root, bg='#ff7a6b')      # the X, over the corner of the terminal
+        self.shut = tk.Toplevel(self.root, bg='#ff7a6b')      # the X, over the corner of what is open
         self.shut.withdraw()
         self.shut.overrideredirect(True)
         x = tk.Label(self.shut, text='✕', bg='#ff7a6b', fg='#2a0716', font=('DejaVu Sans', 20, 'bold'))
@@ -67,74 +152,107 @@ class Screen:
         x.bind('<ButtonPress-1>', lambda e: self.close())
         self.root.after(80, self.look)
 
-    def do(self, line): self.x.stdin.write(line + '\n')
+    def there(self): return self.x.tops()
+
+    # these are called from other threads, so they only leave a message
+    def start(self, *what): self.todo.put(lambda: self.open(*what))
+    def stop(self, i): self.todo.put(lambda: self.drop(i))
+    def terminal(self): self.start('terminal', 'Terminal', None, os.path.expanduser('~'), True)
 
     def look(self):
-        if self.ask.is_set():
-            self.ask.clear()
-            self.open()
-        if self.p and self.p.poll() is not None:          # it was closed, or someone typed exit
-            self.p = self.win = None
-            self.hide()
-        if self.p and not self.win:
-            found = subprocess.run(['xdotool', 'search', '--onlyvisible', '--pid', str(self.p.pid)], capture_output=True, text=True).stdout.split()
-            if found:
-                self.win = found[-1]
-                self.place()
+        try:
+            while True:
+                try: f = self.todo.get_nowait()
+                except queue.Empty: break
+                f()
+            self.tidy()
+            if self.cur and self.cur.id not in self.jobs: self.hide()          # it was closed, or it ended
+            if self.cur and time.monotonic() - self.at > (.15 if not self.cur.wins else .5):
+                self.at = time.monotonic()
+                self.arrange()
+        except OSError as e: print(e, file=sys.stderr)
         self.root.after(80, self.look)
 
-    def open(self):
-        self.shown = True
-        if not self.p:
-            self.big = True
-            self.p = subprocess.Popen(app(), cwd=os.path.expanduser('~'), start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        elif self.win: self.do(f'windowmap {self.win}')
+    def open(self, i, name, command, folder, terminal):
+        if self.cur and self.cur.id != i: self.hide()
+        if i not in self.jobs: self.begin(i, name, command, folder, terminal)
+        if not (j := self.jobs.get(i)): return
+        self.cur, j.asked = j, 0.0
+        for w in j.wins: self.x.show(w, True)
         self.draw()
         self.root.deiconify()
         self.place()
 
     def hide(self):
-        self.shown = False
-        if self.win: self.do(f'windowunmap {self.win}')
+        j, self.cur = self.cur, None
+        for w in j.wins if j else (): self.x.show(w, False)
         self.root.withdraw()
         self.shut.withdraw()
 
+    def drop(self, i):
+        if self.cur and self.cur.id == i: self.hide()
+        super().stop(i)
+
     def close(self):
-        """The X: ends the terminal, like the X of any window."""
-        p, self.p, win, self.win = self.p, None, self.win, None
-        if win: self.do(f'windowunmap {win}')
-        if p:
-            p.terminate()
-            threading.Thread(target=p.wait, daemon=True).start()
-        self.hide()
+        """The X. A terminal ends. An app is asked first, so that it can offer to save; a second tap ends it."""
+        j = self.cur
+        if not j: return
+        if not j.terminal and not j.asked and any([self.x.ask_to_close(w) for w in j.wins]): j.asked = time.monotonic()
+        else: self.drop(j.id)
+
+    def room(self): return self.h - (min(6 * 46, int(self.h * .5)) if self.cur.big else min(46, int(self.h * .1)))
+
+    def arrange(self):
+        """Fits the main window of what is open above the bar, and puts its questions in the middle."""
+        j, high, new = self.cur, self.room(), False
+        now = dict(self.x.of({j.p.pid} | windows.session(j.p.pid), j.before))
+        j.wins = {w: j.wins.get(w) for w in now}
+        for w, (x, y, wide, tall, *_) in now.items():
+            if j.wins[w] is None:
+                new, j.wins[w] = True, 'main' if 'main' not in j.wins.values() or wide * tall > .5 * self.w * high or wide > self.w or tall > high else 'question'
+                if j.terminal and len(j.wins) > 1 and j.big:                # a program opened a window of its own, so it gets the room
+                    j.big = False
+                    self.draw()
+                    self.root.after(1, self.place)
+                    high = self.room()
+                if j.wins[w] == 'main': self.x.place(w, 0, 0, self.w, high)
+                else: self.x.place(w, (self.w - wide) // 2, max(0, (high - tall) // 2), wide, tall)
+        if new: self.root.after(150, self.lift)
 
     def place(self):
-        if not self.shown: return
-        rows = 6 if self.big else 1
-        tall = min(rows * 46, int(self.h * (.5 if self.big else .1)))
-        self.root.geometry(f'{self.w}x{tall}+0+{self.h - tall}')
-        if self.win: self.do(f'windowmove {self.win} 0 0 windowsize {self.win} {self.w} {self.h - tall} windowraise {self.win} windowfocus {self.win}')
-        self.shut.geometry(f'60x50+{self.w - 60}+0')
-        self.shut.deiconify()
-        self.root.after(150, self.lift)                   # once the terminal has been raised, above it
+        if not self.cur: return
+        high = self.room()
+        self.root.geometry(f'{self.w}x{self.h - high}+0+{high}')
+        for w, kind in self.cur.wins.items():
+            if kind == 'main': self.x.place(w, 0, 0, self.w, high)
+        for w, kind in self.cur.wins.items():
+            if kind == 'question': self.x.front(w)
+        if self.cur.terminal:                             # an app has it in the bar, where it covers nothing
+            self.shut.geometry(f'60x50+{self.w - 60}+0')
+            self.shut.deiconify()
+        self.root.after(150, self.lift)                   # once the rest has been raised, above it
 
     def lift(self):
-        if self.shown:
+        if self.cur:
             self.root.lift()
-            self.shut.lift()
-            if self.win: self.do(f'windowfocus {self.win}')     # for a real keyboard
+            if self.cur.terminal: self.shut.lift()
+            self.focus()
+
+    def focus(self):
+        if self.cur and self.cur.wins: self.x.focus(next((w for w, k in reversed(self.cur.wins.items()) if k == 'question'), list(self.cur.wins)[-1]))      # for a real keyboard
 
     def press(self, k):
         if k == 'back': return self.hide()
+        if k == 'close': return self.close()
         if k in ('Shift', 'Layer', 'Ctrl', 'Keys'):
             if k == 'Shift': self.layer = 'abc' if self.layer == 'ABC' else 'ABC'
             if k == 'Layer': self.layer = 'abc' if self.layer == '#+=' else '#+='
             if k == 'Ctrl': self.ctrl = not self.ctrl
-            if k == 'Keys': self.big = not self.big
+            if k == 'Keys' and self.cur: self.cur.big = not self.cur.big
             self.draw()
             return self.place() if k == 'Keys' else None
-        if self.win: self.do(f'windowfocus {self.win}')
-        self.do('key ' + ('ctrl+' if self.ctrl else '') + KEYSYMS.get(k, k))
+        self.focus()
+        self.keys.stdin.write('key ' + ('ctrl+' if self.ctrl else '') + KEYSYMS.get(k, k) + '\n')
         if self.ctrl or self.layer == 'ABC':
             self.ctrl, self.layer = False, 'abc' if self.layer == 'ABC' else self.layer
             self.draw()
@@ -153,10 +271,10 @@ class Screen:
                 b.grid(row=0, column=i, sticky='nsew', padx=2, pady=2)
                 r.columnconfigure(i, weight=int(width * 10), uniform='k')
                 b.bind('<ButtonPress-1>', lambda e, k=k: self.press(k))
-        lit = ('#e3b04b', '#241102')
-        line([('back', '◀ Berry Alive', 2.6, '#ff6b9d', '#2a0716'), ('Escape', 'Esc', 1), ('Tab', 'Tab', 1), ('Ctrl', 'Ctrl', 1, *(lit if self.ctrl else ())), ('ctrl+c', 'Stop', 1, '#2f1b40', '#ff7a6b'), ('Left', '←', 1), ('Up', '↑', 1), ('Down', '↓', 1), ('Right', '→', 1),
-              ('Keys', 'Hide keys' if self.big else 'Show keys', 1.7)])
-        if self.big:
+        lit, big = ('#e3b04b', '#241102'), bool(self.cur and self.cur.big)
+        line([('back', '◀ Berry Alive', 2.6, '#ff6b9d', '#2a0716'), ('Escape', 'Esc', 1), ('Tab', 'Tab', 1), ('Ctrl', 'Ctrl', 1, *(lit if self.ctrl else ())), *([('ctrl+c', 'Stop', 1, '#2f1b40', '#ff7a6b')] if self.cur and self.cur.terminal else []), ('Left', '←', 1), ('Up', '↑', 1), ('Down', '↓', 1), ('Right', '→', 1),
+              ('Keys', 'Hide keys' if big else 'Show keys', 1.7), *([('close', '✕ Close', 1.6, '#ff7a6b', '#2a0716')] if self.cur and not self.cur.terminal else [])])
+        if big:
             a = ROWS[self.layer]
             for s in a[:3]: line([(c, c, 1) for c in s])
             line([('Shift', '⇧', 1.5, *(lit if self.layer == 'ABC' else ('#331e45', '#f8f1ff')))] + [(c, c, 1) for c in a[3]] + [('BackSpace', '⌫', 1.5, '#331e45', '#f8f1ff')])
@@ -174,10 +292,13 @@ def main():
     if not app(): sys.exit('No terminal app was found.')
     for x in (signal.SIGTERM, signal.SIGINT): signal.signal(x, lambda *_: (os.path.exists(path) and os.unlink(path), os._exit(0)))
     if os.environ.get('WAYLAND_DISPLAY') or not shutil.which('xdotool'):
-        serve(lambda: subprocess.Popen(app(), cwd=os.path.expanduser('~'), start_new_session=True), path)
-        while True: signal.pause()
+        runner = Plain()
+        serve(lambda: runner.start('terminal', 'Terminal', None, os.path.expanduser('~'), True), path, shelf=launch.Shelf(runner))
+        while True:
+            time.sleep(1)
+            runner.tidy()
     screen = Screen()
-    serve(screen.ask.set, path)
+    serve(screen.terminal, path, shelf=launch.Shelf(screen))
     screen.run()
 
 

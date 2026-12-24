@@ -18,7 +18,7 @@ Usage: sudo ./install.sh [options]
   --terminal network   the same, and also for other devices on your network.
                  The page is not encrypted, so only use this on a network you trust.
   --new-code     with --terminal: replace the code
-  --look-only    leave out the check-up, terminal and switches, so visitors can start nothing
+  --look-only    leave out the check-up, terminal, switches and apps, so visitors can start nothing
   --uninstall    remove Berry Alive (keeps its recordings and tells you where they are)
 TEXT
 }
@@ -79,7 +79,7 @@ python3 -c 'import socket, sys; s = socket.socket(); s.setsockopt(socket.SOL_SOC
 
 rm -rf $APP.new
 mkdir -p $APP.new
-cp -R server web README.md LICENSE $APP.new/
+cp -R server web examples README.md LICENSE $APP.new/
 chown -R root:root $APP.new
 chmod -R u=rwX,go=rX $APP.new
 rm -rf $APP

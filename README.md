@@ -31,6 +31,19 @@ sudo berry-pin 17 --remove
 
 **Mind the wiring.** A pin can drive a small LED through a resistor, and nothing bigger. Use a relay or driver board for everything else, and never connect a pin to mains power. A switch stays as it is if Berry Alive stops. What happens at a restart depends on the pin and your board, so don't use this for anything that could be dangerous when it is on, off or stuck.
 
+## Start apps and downloads
+
+Downloaded something and not sure how to start it? Tap **Apps** on the Pi's own screen.
+
+- **Your downloads** says what each file is in plain words: a Python program, a packed folder, an app to install, or something made for Windows that will never run on a Pi. Tap one to see what it needs and what it uses before you run it.
+- **Apps** has everything in the Pi's menu as big tiles. A bar at the bottom always brings you back, or closes what you opened.
+- **Web pages on this Pi** finds the pages that other programs here serve. These also open from your phone.
+- When something stops, you get a reason you can use, such as "It needs a part called pygame that is not on this Pi yet", and a button to add it if Raspberry Pi OS has it.
+
+Looking at a download only reads it. Nothing in it runs until you press Run on its own page, and if the file changes in between, you are asked to look again. Berry Alive cannot tell whether a program is safe, so only run what you trust. Programs start as you, with the same rights as if you had started them yourself.
+
+Starting things needs the small helper described under the terminal, which the installer does not set up yet. An example game, Berry pop, is included.
+
 ## Use the terminal
 
 A real terminal on the touchscreen or in the browser, made for people who don't live in one. Tap a ready-made command such as **Free space** or **Busiest programs**, and see the real command behind it. Commands that change something are typed for you, and nothing runs until you press Enter. It has its own on-screen keyboard, and keys for Esc, Tab, Ctrl and Stop.
@@ -77,7 +90,7 @@ Two things are only on the Pi's own screen unless you say otherwise. For the ter
 | `--allow 100.64.0.0/10` | Also answers another network, such as a VPN |
 | `--terminal` | Turns on the terminal, on the Pi's own screen. Add `network` for other devices too |
 | `--new-code` | With `--terminal`: replaces the code |
-| `--look-only` | Leaves out the check-up, the terminal and the switches, so visitors can start nothing |
+| `--look-only` | Leaves out the check-up, the terminal, the switches and Apps, so visitors can start nothing |
 | `--uninstall` | Removes it |
 
 To update, run `git pull` and then `sudo ./install.sh` again with the same options.
@@ -133,6 +146,8 @@ Demo mode shows made-up readings, so you can work on the page without a Pi. The 
 | `server/checkup.py` | The check-up and its verdicts |
 | `server/workout.py` | The hard work one core does during a check-up |
 | `server/pins.py` | Live pins, and the `berry-pin` command |
+| `server/launch.py`, `server/windows.py` | Finds and explains what can be started, and places its windows |
+| `examples/` | Small programs to start and to change |
 | `server/desktop.py`, `server/bluetooth.py` | For hands on the Pi's own screen: the real terminal app, and pairing a keyboard or mouse |
 | `server/terminal.py` | The terminal: the code and the shell |
 | `server/demo.py` | Made-up readings |

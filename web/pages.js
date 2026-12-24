@@ -24,7 +24,7 @@ const SEVS = { bad: 'Problem', warn: 'Worth fixing', info: 'Good to know', ok: '
 /* readings that are fetched only while their page is open */
 const cache = {}; let refresh = () => { };
 export const onData = f => { refresh = f; };
-export const drop = () => { for (const k in cache) if (/^(proc|app)/.test(k)) delete cache[k]; };
+export const drop = () => { oops = ''; for (const k in cache) if (/^(proc|app|look)/.test(k)) delete cache[k]; };
 const live = (k, u, every = 4000) => { const c = cache[k] ||= { t: 0 }; if (Date.now() - c.t > every && !c.busy) { c.busy = 1; get(u).then(v => { c.v = v; c.e = null; }, e => { c.e = e.message; }).finally(() => { c.t = Date.now(); c.busy = 0; refresh(); }); } return c; };
 const lately = t => { const e = (live('ev', 'api/events').v || []).filter(x => t.includes(x.tgt.split(':')[0])).slice(-6).reverse(); return rows('Lately', e.map(x => ({ id: 'e' + x.id, k: x.text, v: ago(x.t), dot: x.sev }))); };
 
@@ -91,6 +91,44 @@ function bluetoothPage() {
     (v.looking && v.maybe.length ? list('Not sure what these are', v.maybe, d => `<div class="seg" style="margin-top:8px"><button type="button" data-bt="pair/${d.id}">Pair</button></div>`) + note('Nearest first. Only pair one you know is yours.') : '') };
 }
 
+/* ---------- apps, downloads and web pages: what can be started ---------- */
+export const launch = async (what, b) => {
+  if (b.dataset.busy) return; b.dataset.busy = 1; setTimeout(() => { delete b.dataset.busy; }, 1200); oops = '';
+  try { await post('api/apps/' + what); } catch (e) { oops = e.message; } for (const k in cache) if (/^(shelf|look)/.test(k)) cache[k].t = Math.min(cache[k].t, Date.now() - 1e6); refresh(); setTimeout(() => { if (cache.shelf) cache.shelf.t = 0; for (const k in cache) if (k.startsWith('look')) cache[k].t = 0; refresh(); }, 700);
+};
+const TAG = { py: ['Py', 'net'], sh: ['>_', 'compute'], jar: ['Jar', 'power'], elf: ['Run', 'compute'], appimage: ['App', 'compute'], html: ['Web', 'usb'], deb: ['Get', 'power'], zip: ['Zip', 'power'], project: ['Kit', 'net'], node: ['JS', 'net'], video: ['\u25b6', 'storage'], audio: ['\u266a', 'storage'], image: ['Pic', 'storage'], pdf: ['Pdf', 'usb'], text: ['Txt', 'usb'] };
+const tag = k => { const [t, c] = TAG[k] || ['?', '']; return `<i class="tag" style="font-style:normal${c ? `;--c:var(--${c})` : ''}">${esc(t)}</i>`; }, act = (what, text, cls = 'do') => `<button type="button" class="${cls}" data-key="${esc(what.split('/')[0])}" data-app="${esc(what)}" data-own="data-busy">${esc(text)}</button>`;
+function appsPage() {
+  const c = live('shelf', 'api/apps', 2500), v = c.v, t = 'Apps'; if (!v) return { t, h: note(c.e || 'Looking') };
+  const sect = (title, h, cls) => h ? `<div data-key="${esc(title)}"><h2>${esc(title)}</h2><div class="${cls}">${h}</div></div>` : '';
+  const site = s => { const name = `<b>${esc(s.name)}</b><p>Port ${s.port}</p>`; return v.here ? `<button type="button" class="dl" data-key="w${s.port}" data-app="web/${s.port}" data-own="data-busy">${tag('html')}${name}</button>` : `<a class="dl" data-key="w${s.port}" href="http://${esc(location.hostname)}:${s.port}/" target="_blank" rel="noopener">${tag('html')}${name}</a>`; };
+  const sites = sect('Web pages on this Pi', v.sites.map(site).join(''), 'dls');
+  if (!v.here) return { t, h: lead('Programs open on the Pi itself, so start those on its own screen. Web pages open right here.') + (sites || note('This Pi serves no other web pages right now.')) };
+  const file = f => `<button type="button" class="dl${f.on ? ' on' : ''}${f.no ? ' no' : ''}" data-key="${f.id}" data-go="start:${f.id}">${tag(f.kind)}<b>${esc(f.name)}</b>${f.on ? '<p class="ok">Running</p>' : f.busy ? '<p>Unpacking</p>' : f.note && !f.note.ok ? `<p class="warn">${esc(f.note.say)}</p>` : `<p>${esc(f.no ? 'Not made for a Pi' : f.what)}${f.t ? ', ' + ago(f.t) : ''}</p>`}</button>`;
+  const tile = a => `<button type="button" class="tile${a.on ? ' on' : ''}" data-key="${a.id}" data-app="start/${a.id}" data-own="data-busy" title="${esc(a.about)}">${a.icon ? `<img src="api/apps/icon/${a.id}" alt="">` : `<i class="tag" style="font-style:normal">${esc(a.name[0])}</i>`}<span>${esc(a.name)}</span>${a.on ? '<em>Running</em>' : ''}</button>`;
+  const open = [...v.apps, ...v.files].filter(x => x.on).concat(v.else), bad = v.apps.find(a => a.note && !a.note.ok);
+  return { t, h: (oops ? `<p class="oops" role="alert">${esc(oops)}</p>` : '') + (bad ? `<p class="oops" data-key="bad">${esc(bad.name)}: ${esc(bad.note.say)}</p>` : '') +
+    sect('Running now', open.map(x => `<div class="dl on" data-key="r${x.id}">${x.kind ? tag(x.kind) : x.icon ? `<img class="tag" style="background:none" src="api/apps/icon/${x.id}" alt="">` : tag('html')}<b>${esc(x.name)}</b><div class="pair">${act((x.kind ? 'show/' : x.group ? 'start/' : 'show/') + x.id, 'Show', '')}${act('stop/' + x.id, 'Stop', '')}</div></div>`).join(''), 'dls') +
+    (() => {                                              // the example comes last, and stays when there is nothing else
+      const mine = v.files.filter(f => f.t), ex = v.files.filter(f => !f.t), all = MORE.has('files') || mine.length <= 5;
+      return sect('Your downloads', (all ? mine : mine.slice(0, 5)).concat(ex).map(file).join('') + (all ? '' : `<button type="button" class="dl" data-key="more" data-more="files"><i class="tag" style="font-style:normal">+</i><b>Show all ${mine.length}</b><p>Older downloads</p></button>`), 'dls') + (mine.length ? '' : note('Download something on this Pi, and it shows up here with what it is and how to start it.'));
+    })() +
+    sites + sect('Apps', v.apps.filter(a => a.group !== 'Settings').map(tile).join(''), 'tiles') + sect('Settings', v.apps.filter(a => a.group === 'Settings').map(tile).join(''), 'tiles') };
+}
+const MORE = new Set(); export const more = k => { MORE.add(k); refresh(); };
+function startPage(s, id) {
+  const c = live('look' + id, 'api/apps/look/' + id, 2500), v = c.v; if (!v) return { t: 'Your download', h: note(c.e || 'Having a look') };
+  const n = v.note, go = v.do && (v.trust ? `${v.do.replace(' it', '')} ${v.name}` : v.do), risky = v.says.some(x => x.sev === 'warn');
+  const says = v.says.length ? `<ul class="says" data-key="says">${v.says.map(x => `<li><i class="dot ${x.sev === 'info' ? 'info' : x.sev}"></i><span>${esc(x.text)}</span></li>`).join('')}</ul>` : '';
+  const other = [v.guide && act('read/' + v.guide.id, v.guide.name, ''), v.read && act('read/' + v.read.id, v.read.name, '')].filter(Boolean).join('');
+  return { t: v.name, h: (oops || c.e ? `<p class="oops" role="alert">${esc(oops || c.e)}</p>` : '') + lead(`${v.what}.`) +
+    (n ? `<div data-key="note"><p class="lead${n.ok ? '' : ' oops'}">${esc(n.say)}</p>${n.next ? `<button type="button" class="do" style="margin-top:10px" data-go="start:${n.next}">Open it</button>` : ''}</div>` : '') + says +
+    (v.part ? act(`part/${v.id}/${v.stamp}`, `Add ${v.part.name}`) : '') +
+    (v.choices.length ? `<div data-key="which"><h2>Which one?</h2><div class="dls">${v.choices.map(x => `<button type="button" class="dl" data-key="${x.id}" data-go="start:${x.id}">${tag(x.what.includes('Python') ? 'py' : x.what.includes('script') ? 'sh' : x.what.includes('web') ? 'html' : 'jar')}<b>${esc(x.name)}</b><p>${esc(x.what)}</p></button>`).join('')}</div></div>` : '') +
+    (v.on ? `<div class="pair" data-key="on">${act('show/' + v.id, 'Show', '')}${act('stop/' + v.id, 'Stop', '')}</div>` : v.busy ? note('Unpacking') : go && !n?.next ? act(`run/${v.id}/${v.stamp}`, go, v.part || risky ? 'do stop' : 'do') : '') +
+    (v.trust && !v.on ? note('Only run it if you trust where it came from. Berry Alive reads it to help you, but cannot tell if it is safe.') : '') + (other ? `<div class="pair" data-key="other">${other}</div>` : '') };
+}
+
 /* ---------- live pins: switches for what the owner has wired up and named ---------- */
 export const switchTile = w => `<button type="button" class="sw${w.press ? ' press' : ''}" data-key="sw${w.n}" data-sw="${w.n}" aria-pressed="${!!w.on}" data-own="data-busy"><i></i><b>${esc(w.name)}</b><span>${w.press ? (w.on ? 'Pressed' : 'Press') : w.on == null ? 'Not used yet' : w.on ? 'On' : 'Off'}</span></button>`;
 const pinSwitch = q => {
@@ -147,7 +185,7 @@ const pages = {
   listen: s => ({ t: 'What answers on this Pi', h: lead('Programs that other machines can connect to, by port number.') + rows('', (s.conn?.listen || []).map(p => ({ k: PORTS[p] || (p === +location.port ? 'Berry Alive' : 'Port ' + p), v: 'port ' + p, src: '/proc/net/tcp' })), 'Nothing.') + note('Programs that only talk within the Pi are left out.') }),
   screen: s => ({ t: 'Screen', h: rows('', (V.live?.screens || []).map(x => ({ k: x.port, v: x.mode.replace('x', ' × '), src: '/sys/class/drm' }))) + (s.gpu ? nums([[n0(s.gpu.busy), '%', 'graphics busy'], [n0(s.gpu.jobs), '/s', 'drawing jobs']]) + span() + chart({ title: 'Graphics load', m: ['gpu'], unit: '%', max: 100 }) : note('This model does not report how busy its graphics are.')) }),
   insights: s => { const g = {}; (s.ins || []).forEach((i, n) => (g[i.sev] ||= []).push([i, n])); return { t: 'What stands out', h: (s.ins?.length ? '' : lead('Nothing. Everything looks good.')) + ['bad', 'warn', 'info'].filter(k => g[k]).map(k => rows(SEVS[k], g[k].map(([i, n]) => ({ id: i.title, k: i.title, s: i.why, dot: k, go: 'insight:' + n })))).join('') + rows('', [V.live?.check && { k: 'Give it a check-up', go: 'checkup' }, { k: 'Everything that happened', go: 'events' }]) + note('Checked every 5 seconds.') }; },
-  checkup: checkupPage, bluetooth: bluetoothPage,
+  checkup: checkupPage, bluetooth: bluetoothPage, apps: appsPage,
   events: () => { const c = live('ev', 'api/events'); let d = ''; return { t: 'What happened', h: c.v ? c.v.slice().reverse().map(e => { const x = day(e.t), h = x !== d ? `<h2 data-key="${x}" style="margin-top:14px">${x}</h2>` : ''; d = x; return h + `<ul class="rows" data-key="e${e.id}">${row({ k: e.text, v: clock(e.t), dot: e.sev, s: e.raw, go: exists(e.tgt) ? e.tgt : '' })}</ul>`; }).join('') : note('Loading') }; },
   crashing: s => ({ t: 'Crashing services', h: lead('These start, fail and start again.') + rows('', Object.entries(s.crash || {}).map(([k, v]) => ({ k, v: big(v.n) + ' restarts', s: `Last try ${ago(v.t)}`, dot: 'warn', src: 'the restart counter in the system journal' }))) + note('To see why, run this on the Pi: journalctl -u NAME -n 50') }),
   services: () => { const c = live('svc', 'api/services', 8000); return { t: 'Background services', h: c.v ? rows('', c.v.map(x => ({ id: x.n, k: x.n, v: x.ok ? dur(x.cpu_s) + ' work' : 'Failed', s: x.d + (x.rs ? `. Restarted ${x.rs} times` : ''), dot: x.ok ? 'ok' : 'bad', go: x.pid ? 'proc:' + x.pid : '' })), 'None.') : note('Loading') }; },
@@ -158,6 +196,7 @@ const ssd = (s, i) => { const n = ssds(V.live)[i]; return drive(s, n, N['ssd' + 
 
 /* pages that take an argument */
 const args = {
+  start: startPage,
   dev: (s, id) => { const u = V.live?.usb.find(x => x.id === id); if (!u) return { t: 'USB device', h: lead('It has been unplugged.') }; const f = u.disk && s.disk?.[u.disk]; return { t: u.name, h: lead(u.what + (u.urbs >= 1 ? ', in use right now.' : ', quiet right now.')) + past(s) + (s.past ? '' : nums([f && rateNum(f.r, 'reading'), f && rateNum(f.w, 'writing'), !f && [n0(u.urbs), '/s', 'transfers'], [...speed(u.mbps).split(' '), 'connection'], [u.ma, 'mA', 'may draw up to']])) + (u.disk ? span() + inOut('Reading and writing, all USB drives', 'usb_r', 'usb_w') + parts(s, u.disk) : '') + rows('Details', [{ k: 'Port', v: u.id }, { k: 'Maker and product code', v: u.vid, src: '/sys/bus/usb/devices/' + u.id }]) }; },
   app: (s, n) => { if (V.live?.demo) { const e = V.live.berry.find(x => x.n === n) || {}; return { t: n, h: nums([[n0(e.cpu, 1), '%', 'of one core'], [...mem(e.mb).split(' '), 'memory'], [e.c, '', e.c > 1 ? 'processes' : 'process']]) }; } const c = live('app' + n, 'api/app?n=' + encodeURIComponent(n), 2000), a = c.v; if (c.e) return { t: n, h: lead(c.e) }; if (!a) return { t: n, h: note('Loading') }; return { t: n === 'Kernel' ? 'Linux kernel' : n, h: (n === 'Kernel' ? lead('The tasks Linux runs for itself.') : '') + nums([[n0(a.cpu, 1), '%', 'of one core'], a.mb >= 1 && [...mem(a.mb).split(' '), 'memory'], [a.n, '', a.n > 1 ? 'processes' : 'process']]) + rows('Processes', a.ps.map(p => ({ id: 'p' + p.pid, k: p.name, v: n0(p.cpu, 1) + '%', s: `${p.mb >= 1 ? mem(p.mb) + ', ' : ''}run by ${p.user}`, bar: p.cpu, c: 'berry', go: 'proc:' + p.pid }))) }; },
   proc: (s, a) => {

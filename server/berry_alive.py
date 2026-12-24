@@ -10,6 +10,7 @@ a visitor can start is the check-up (checkup.py). The terminal is a separate pro
     python3 berry_alive.py               serve this Pi on port 3141
     python3 berry_alive.py --demo pi4    serve made-up readings, for working on the page without a Pi
 """
+import base64
 import collections
 import glob
 import gzip
@@ -31,6 +32,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
 import checkup
+import launch
 import pins as live_pins
 import terminal
 
@@ -180,6 +182,7 @@ class History:
 H = None                                                  # set in main()
 CHECK = None                                              # set in main(), unless this Pi is look-only
 PINS = None                                               # the same
+SHELF = None                                              # what can be started, only in the demo: otherwise desktop.py has it
 
 
 # ------------------------------------------------------------------ fast readings, once a second
@@ -477,16 +480,30 @@ def route():
     SLOW['wifi'] = {'ssid': ssid[1], 'ghz': round(int(freq[1]) / 1000, 1) if freq else None, 'rate': speed and speed[1]} if ssid else None
 
 
+OPEN = {'all': set(), 'inside': set()}                    # ports something listens on, and those that only this Pi itself can reach
+SITES, SITES_LOCK = {'t': 0.0, 'l': []}, threading.Lock()
+
+
+def sites():
+    """The web pages this Pi serves. Only asked for while someone has the Apps page open."""
+    with SITES_LOCK:
+        if time.monotonic() - SITES['t'] > 20 or not SITES['t']: SITES.update(l=launch.webpages(OPEN['all'] | OPEN['inside'], PORT), t=time.monotonic())
+        return [{**x, 'inside': x['port'] in OPEN['inside']} for x in SITES['l']]
+
+
 def conns():
-    established, listening = collections.Counter(), set()
+    established, listening, inside = collections.Counter(), set(), set()
     for path in ('/proc/net/tcp', '/proc/net/tcp6'):
         for line in rd(path).splitlines()[1:]:
             c = line.split()
             addr, port = c[1].rsplit(':', 1)
             loop = addr.startswith('7F', 6) and len(addr) == 8 or addr in ('00000000000000000000000001000000',) or addr.startswith('0000000000000000FFFF0000') and addr.endswith('7F')
-            if loop: continue
+            if loop:
+                if c[3] == '0A': inside.add(int(port, 16))
+                continue
             if c[3] == '01': established[int(port, 16)] += 1
             if c[3] == '0A': listening.add(int(port, 16))
+    OPEN['all'], OPEN['inside'] = listening, inside - listening
     SLOW['conn'] = {'ssh': established[22], 'web': established[PORT], 'listen': sorted(listening)}
 
 
@@ -733,7 +750,7 @@ def read_all():
 def publish(st):
     global S, TICK
     st['switches'] = PINS.live(st.get('pins')) if PINS else []
-    st['check'], st['terminal'] = CHECK.live() if CHECK else None, not LOOK_ONLY
+    st['check'], st['terminal'], st['apps'] = CHECK.live() if CHECK else None, not LOOK_ONLY, not LOOK_ONLY
     row = [round(st['t'])] + make_row(st)
     st['row'], st['ev'] = row, EVENTS[-1]['id'] if EVENTS else 0
     RECENT.append(row)
@@ -855,17 +872,35 @@ class Web(BaseHTTPRequestHandler):
 
     def on_the_pi(self): return ipaddress.ip_address(self.client_address[0].split('%')[0]).is_loopback
 
-    def ask_desktop(self, op, mac=None):
-        """The Pi's own terminal app, and pairing a keyboard or mouse. Only for a visitor on the Pi itself."""
+    def ask_desktop(self, op, mac=None, raw=False, **more):
+        """The Pi's own terminal app, starting things, and pairing a keyboard or mouse. Only for a visitor on the Pi itself."""
         if not self.on_the_pi(): return self.send({'error': "This only works on the Pi's own screen."}, code=403)
+        if SHELF and op == 'shelf': r = SHELF.do(more['what'], mac, more.get('stamp'))        # the demo
+        else: r = self.pass_on({'op': op, 'id': mac, **more})
+        return r if raw else self.send(r, code=409 if 'error' in r else 200)
+
+    @staticmethod
+    def pass_on(q):
         try:
             with socket.socket(socket.AF_UNIX) as s:
-                s.settimeout(5)
+                s.settimeout(8)
                 s.connect(DESKTOP)
-                s.sendall(json.dumps({'op': op, 'id': mac}).encode() + b'\n')
-                r = json.loads(s.makefile('rb').readline(100_000))
-        except (OSError, ValueError): r = {'error': 'This is not available right now.'}
-        self.send(r, code=409 if 'error' in r else 200)
+                s.sendall(json.dumps(q).encode() + b'\n')
+                return json.loads(s.makefile('rb').readline(400_000))
+        except (OSError, ValueError): return {'error': 'This is not available right now.'}
+
+    def apps(self, path):
+        """What can be started. Another device only gets the web pages: programs open on the Pi's own screen, and file names stay there."""
+        here = self.on_the_pi() and (SHELF or os.path.exists(DESKTOP))
+        what, _, i = path[10:].partition('/')
+        if not what:
+            r = {'sites': [x for x in ([{'port': 8123, 'name': 'Home control', 'inside': False}] if SHELF else sites()) if here or not x['inside']], 'here': bool(here)}
+            return self.send({**r, **(self.ask_desktop('shelf', raw=True, what='list') if here else {})})
+        if what not in ('look', 'icon') or not re.fullmatch(r'[0-9a-f]{12}', i): return self.send({'error': 'Nothing here.'}, code=404)
+        if what == 'look': return self.ask_desktop('shelf', i, what='look')
+        if not here: return self.send({'error': 'Nothing here.'}, code=404)
+        r = self.ask_desktop('shelf', i, raw=True, what='icon')
+        return self.send(base64.b64decode(r['data']), r['type'], cache='max-age=3600') if 'data' in r else self.send(r, code=404)
 
     def ask_terminal(self, op, body=None):
         """Passes one message to the terminal program and its answer back. The code is checked there, not here."""
@@ -909,6 +944,10 @@ class Web(BaseHTTPRequestHandler):
             op, _, mac = self.path[15:].partition('/')
             if op not in ('look', 'pair', 'connect', 'forget') or not re.fullmatch(r'(?:[0-9A-F]{2}(?::[0-9A-F]{2}){5})?', mac): return self.send({'error': 'Bad request.'}, code=400)
             return self.ask_desktop(op, mac or None)
+        if self.path.startswith('/api/apps/') and not LOOK_ONLY:
+            m = re.fullmatch(r'/api/apps/(start|stop|show|read|run|part|web)/([\w]{1,20})(?:/([0-9a-f]{12}))?', self.path)
+            if not m or m[1] == 'web' and int(m[2] if m[2].isdigit() else -1) not in [x['port'] for x in sites()]: return self.send({'error': 'Bad request.'}, code=400)
+            return self.ask_desktop('shelf', m[2], what=m[1], stamp=m[3])
         if self.path == '/api/switch' and PINS:
             n = self.headers.get('Content-Length') or ''
             try: body = json.loads(self.rfile.read(int(n))) if n.isdigit() and int(n) < 200 else None
@@ -935,8 +974,9 @@ class Web(BaseHTTPRequestHandler):
             h, now = min(720.0, max(0.1, float(q.get('h', 24)))), time.time()
             return self.send({'cols': METRICS, 'rows': H.rows(now - h * 3600, now, h * 3600 / 1000)})
         if path == '/api/events': return self.send(list(EVENTS)[-250:])
+        if (path == '/api/apps' or path.startswith('/api/apps/')) and not LOOK_ONLY: return self.apps(path)
         if path == '/api/bluetooth' and not LOOK_ONLY: return self.ask_desktop('state')
-        if path == '/api/terminal': return self.send({'error': 'This Pi is set to look only.'}) if LOOK_ONLY else self.send({'desktop': True}) if self.on_the_pi() and os.path.exists(DESKTOP) else self.ask_terminal('hello')
+        if path == '/api/terminal': return self.send({'error': 'This Pi is set to look only.'}) if LOOK_ONLY else self.send({'desktop': True}) if self.on_the_pi() and not SHELF and os.path.exists(DESKTOP) else self.ask_terminal('hello')
         if path == '/api/checkups': return self.send(CHECK.past if CHECK else [])
         if path == '/api/services': return self.send(SLOW.get('svc') or [])
         if path == '/api/folder': return found(folder(q.get('p', '/')), 'Not measured yet. The first count takes a few minutes.' if not DU else 'Not in the last count.')
@@ -977,7 +1017,7 @@ class Server(ThreadingHTTPServer):
 
 
 def main():
-    global H, CHECK, PINS, TERMINAL
+    global H, CHECK, PINS, TERMINAL, SHELF
     demo = None
     if '--demo' in sys.argv:
         import demo as demo_module
@@ -986,7 +1026,7 @@ def main():
         H = History(':memory:')
         demo.fill()
         if not LOOK_ONLY: CHECK = checkup.Checkup(sys.modules[__name__], demo, past=demo.past_checkups())
-        if not LOOK_ONLY: PINS = demo.switches()
+        if not LOOK_ONLY: PINS, SHELF = demo.switches(), demo.shelf()
         TERMINAL = os.path.join(tempfile.mkdtemp(), 'socket')
         pretend = terminal.Terminal('00:' + terminal.fingerprint('12345678', b'\0'), True, [sys.executable, '-B', os.path.join(ROOT, 'server', 'demo_shell.py')])
         threading.Thread(target=terminal.serve(pretend, TERMINAL).serve_forever, daemon=True).start()

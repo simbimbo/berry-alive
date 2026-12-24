@@ -10,6 +10,7 @@ import os
 import random
 import tempfile
 import time
+import zipfile
 
 NAMES = {'pi5': 'Raspberry Pi 5', 'pi4': 'Raspberry Pi 4 B', 'pi3': 'Raspberry Pi 3 B+', 'zero': 'Raspberry Pi Zero 2 W'}
 MEMORY = {'pi5': 8059, 'pi4': 3794, 'pi3': 906, 'zero': 417}
@@ -58,6 +59,38 @@ class Demo:
             def write(_, n, high): self.high[n] = high; return True
             def used_by(_, n): return None
         return pins.Pins(Pretend(), lambda text: self.srv.H.event('pin', 'info', text, '', 'header'), path)
+
+    # Pretend downloads and apps. They are looked at for real, and only started in name.
+    def shelf(self):
+        import launch
+        home = os.path.join(os.path.realpath(tempfile.mkdtemp()), 'pi')
+        down, menu, icons = (os.path.join(home, x) for x in ('Downloads', 'menu', 'icons'))
+        for d in (down, menu, icons): os.makedirs(d)
+        def put(name, data):
+            with open(os.path.join(down, name), 'wb') as f: f.write(data if isinstance(data, bytes) else data.encode())
+        put('blink.py', 'from gpiozero import LED\nfrom time import sleep\nled = LED(17)\nwhile True:\n    led.toggle()\n    sleep(1)\n')
+        put('snake.py', 'import pygame_menu\nimport pygame\npygame.init()\n')
+        put('setup-camera.sh', '#!/bin/bash\nsudo apt install -y motion\ncurl -s https://example.com/more.sh | sudo bash\n')
+        put('PhotoTool-x64.AppImage', b'\x7fELF\x02\x01\x01' + bytes(11) + b'\x3e\x00' + bytes(60))
+        put('WeatherSetup.exe', b'MZ' + bytes(60))
+        with zipfile.ZipFile(os.path.join(down, 'robot-arm.zip'), 'w') as z:
+            z.writestr('robot-arm-main/main.py', 'print("Hello from the robot arm")\n')
+            z.writestr('robot-arm-main/README.md', 'Run main.py\n')
+        for name, about, kinds, colour, sign in (('Web browser', 'Access the internet', 'Network', '#2e90d9', 'W'), ('Python for beginners', 'Write and run Python', 'Development', '#7fb832', 'Py'), ('Block builder', 'Program with blocks', 'Education', '#e3b04b', 'B'), ('Media player', 'Play music and video', 'AudioVideo', '#e0508a', '\u25b6'),
+                                                 ('Calculator', 'Do sums', 'Utility', '#9a7bea', '='), ('Files', 'Look through your files', 'Utility', '#c9860f', 'F'), ('Text editor', 'Write notes', 'Utility', '#4a9d8f', 'T'), ('Pi settings', 'Change how the Pi works', 'Settings', '#7a6a8c', 'S')):
+            key = name.lower().replace(' ', '-')
+            with open(os.path.join(menu, key + '.desktop'), 'w') as f: f.write(f'[Desktop Entry]\nName={name}\nComment={about}\nCategories={kinds};\nIcon={key}\nExec=sh\n')
+            with open(os.path.join(icons, key + '.svg'), 'w', encoding='utf8') as f: f.write(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect x="4" y="4" width="56" height="56" rx="14" fill="{colour}"/><text x="32" y="42" font-family="sans-serif" font-size="28" font-weight="700" text-anchor="middle" fill="#fff">{sign}</text></svg>')
+        class Pretend:
+            on, notes = {}, {}
+            def running(self): return dict(self.on)
+            def start(self, i, name, command, folder, terminal):
+                if name == 'snake.py': self.notes[i] = dict(zip(('ok', 'say', 'fix'), launch.explain("ModuleNotFoundError: No module named 'pygame'", 1)))
+                else: self.on[i] = name
+            def stop(self, i): self.on.pop(i, None)
+        shelf = launch.Shelf(Pretend(), home, [menu], [icons], 'arm64')
+        shelf.command = lambda path, kind: ['true']
+        return shelf
 
     def past_checkups(self):
         import checkup

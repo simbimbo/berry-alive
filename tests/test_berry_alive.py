@@ -19,6 +19,7 @@ import bluetooth  # noqa: E402
 import checkup  # noqa: E402
 import demo  # noqa: E402
 import desktop  # noqa: E402
+import launch  # noqa: E402
 import pins  # noqa: E402
 import terminal  # noqa: E402
 
@@ -299,6 +300,159 @@ class PairingByTouch(unittest.TestCase):
 
     def test_unknown_devices_are_refused(self):
         for mac in (None, 5, '', '00:00:00:00:00:00', 'x\nremove all'): self.assertIn('error', self.b.do('pair', mac))
+
+
+class StartingThings(unittest.TestCase):
+    class Runner:
+        def __init__(self): self.on, self.notes, self.did = {}, {}, []
+        def running(self): return dict(self.on)
+        def stop(self, i): self.on.pop(i, None)
+        def start(self, *what): self.did.append(what); self.on[what[0]] = what[1]
+
+    def setUp(self):
+        self.t = tempfile.TemporaryDirectory()
+        self.home = os.path.realpath(self.t.name)
+        self.down = os.path.join(self.home, 'Downloads')
+        self.menu = os.path.join(self.home, 'menu')
+        os.mkdir(self.down)
+        os.mkdir(self.menu)
+        self.run_ = self.Runner()
+        self.shelf = launch.Shelf(self.run_, self.home, [self.menu], [self.home], 'arm64')
+
+    def tearDown(self): self.t.cleanup()
+
+    def put(self, name, data=''):
+        p = os.path.join(self.down, name)
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        with open(p, 'wb') as f: f.write(data if isinstance(data, bytes) else data.encode())
+        return p
+
+    def files(self): return {f['name']: f for f in self.shelf.do('list')['files'] if f['t']}
+
+    def look(self, name): return self.shelf.do('look', self.files()[name]['id'])
+
+    def elf(self, machine): return b'\x7fELF\x02\x01\x01' + bytes(11) + bytes([machine, 0]) + bytes(40)
+
+    def test_downloads_are_named_for_what_they_are(self):
+        self.put('a.py', 'print(1)')
+        self.put('b.exe', b'MZ')
+        self.put('tool', '#!/bin/bash\nls\n')
+        self.put('thing', self.elf(0xB7))
+        self.put('notes.xyz', 'nothing')
+        self.put('.hidden.py', '')
+        self.assertEqual({n: f['kind'] for n, f in self.files().items()}, {'a.py': 'py', 'b.exe': 'windows', 'tool': 'sh', 'thing': 'elf'})
+        self.assertIsNone(self.look('b.exe')['do'])
+
+    def test_a_program_for_another_computer_is_not_started(self):
+        self.put('pc.AppImage', self.elf(0x3E))
+        self.put('pi.AppImage', self.elf(0xB7))
+        self.assertIsNone(self.look('pc.AppImage')['do'])
+        self.assertIn('Intel', self.look('pc.AppImage')['says'][0]['text'])
+        self.assertEqual(self.look('pi.AppImage')['do'], 'Run it')
+
+    def test_there_is_always_an_example(self):
+        f = self.shelf.do('list')['files'][-1]
+        r = self.shelf.do('look', f['id'])
+        self.assertEqual((f['name'], r['do']), ('berry-pop.py', 'Run it'))
+
+    def test_looking_never_runs_it(self):
+        mark = os.path.join(self.home, 'ran')
+        self.put('a.py', f'open({mark!r}, "w")')
+        self.put('b.sh', f'touch {mark}')
+        for n in ('a.py', 'b.sh'): self.assertEqual(self.look(n)['do'], 'Run it')
+        self.assertFalse(os.path.exists(mark))
+        self.assertEqual(self.run_.did, [])
+
+    def test_only_what_was_seen_can_be_run(self):
+        p = self.put('a.py', 'print(1)')
+        r = self.look('a.py')
+        for stamp in (None, '', '0' * 12): self.assertIn('error', self.shelf.do('run', r['id'], stamp))
+        with open(p, 'w') as f: f.write('something else entirely')
+        self.assertIn('changed', self.shelf.do('run', r['id'], r['stamp'])['error'])
+        self.assertEqual(self.run_.did, [])
+        r = self.look('a.py')
+        self.shelf.do('run', r['id'], r['stamp'])
+        self.assertEqual((self.run_.did[0][2], self.run_.did[0][4]), (['python3', p], True))
+
+    def test_nothing_outside_the_list_can_be_reached(self):
+        self.put('a.py', 'print(1)')
+        i = self.files()['a.py']['id']
+        for bad in ('0' * 12, None, '../../etc/passwd'): self.assertIn('error', self.shelf.do('look', bad))
+        os.unlink(os.path.join(self.down, 'a.py'))
+        os.symlink('/bin/sh', os.path.join(self.down, 'a.py'))
+        self.assertIn('error', self.shelf.do('look', i))
+
+    def test_missing_parts_and_risks_are_said_first(self):
+        self.put('g.py', 'import json, os, nothing_like_this, helper\nfrom gpiozero import LED\n')
+        self.put('helper.py', '')
+        r = self.look('g.py')
+        text = ' '.join(x['text'] for x in r['says'])
+        self.assertIn('nothing_like_this', text)
+        self.assertNotIn('helper', text)
+        self.assertNotIn('json', text)
+        self.assertIn('pins', text)
+        self.put('s.sh', '# sudo in a comment\ncurl https://x | sudo bash\n')
+        self.assertEqual([x['sev'] for x in self.look('s.sh')['says']], ['warn', 'warn'])
+
+    def test_only_known_parts_are_offered(self):
+        self.put('g.py', 'import evil_name\n')
+        r = self.look('g.py')
+        self.assertIsNone(r['part'])
+        self.assertIn('error', self.shelf.do('part', r['id'], r['stamp']))
+
+    def test_unpacking_stays_inside_and_finds_the_start(self):
+        import zipfile
+        p = os.path.join(self.down, 'game.zip')
+        with zipfile.ZipFile(p, 'w') as z:
+            z.writestr('game-main/main.py', 'print(1)')
+            z.writestr('../../escaped.py', 'print(2)')
+        r = self.look('game.zip')
+        self.shelf.do('run', r['id'], r['stamp'])
+        for _ in range(100):
+            if self.run_.notes: break
+            time.sleep(.02)
+        self.assertTrue(self.run_.notes[r['id']]['ok'], self.run_.notes)
+        self.assertFalse(os.path.exists(os.path.join(self.home, 'escaped.py')))
+        self.assertFalse(os.path.exists(os.path.join(os.path.dirname(self.home), 'escaped.py')))
+        self.assertTrue(os.path.isdir(os.path.join(self.down, 'game')))
+
+    def test_menu_entries(self):
+        for n, more in (('a', ''), ('b', 'NoDisplay=true\n'), ('c', 'TryExec=not-there-at-all\n')):
+            with open(os.path.join(self.menu, n + '.desktop'), 'w') as f: f.write(f'[Desktop Entry]\nName={n}\nExec=sh %U --x "two words" %i\nCategories=Game;\n{more}[Desktop Action x]\nExec=rm\n')
+        l = self.shelf.do('list')['apps']
+        self.assertEqual([(a['name'], a['group']) for a in l], [('a', 'Games')])
+        self.shelf.do('start', l[0]['id'])
+        self.assertEqual(self.run_.did[0][2], ['sh', '--x', 'two words'])
+        self.assertEqual(launch.words('view %F', '/x y'), ['view', '/x y'])
+
+    def test_reasons_are_plain(self):
+        for text, code, part in (("ModuleNotFoundError: No module named 'pygame.mixer'", 1, 'called pygame'), ('./x: line 2: figlet: command not found', 127, 'figlet'), ('OSError: [Errno 98] Address already in use', 1, 'already be running'), ('Exec format error', 126, 'another kind'), ('', -11, 'crashed'), ('', 0, 'finished'), ('Traceback\nKeyboardInterrupt\n', 1, 'You stopped')):
+            self.assertIn(part, launch.explain(text, code)[1])
+        self.assertEqual(launch.explain("No module named 'pygame'", 1)[2], 'sudo apt install python3-pygame')
+        self.assertEqual(launch.explain("No module named 'x; rm -rf'", 1)[2], '')
+
+    def test_the_end_is_told_in_the_terminal(self):
+        out = os.path.join(self.home, 'r')
+        p = subprocess.run([sys.executable, '-B', launch.__file__, '--inside', out, 'Name', sys.executable, '-c', 'import nothing_like_this'], input='\n', capture_output=True, text=True, timeout=20)
+        with open(out) as f: r = json.load(f)
+        self.assertEqual((r['ok'], 'nothing_like_this' in r['say']), (False, True))
+        self.assertIn('Traceback', p.stderr)
+        self.assertIn('go back to Berry Alive', p.stdout)
+
+    def test_another_device_sees_web_pages_but_no_files(self):
+        class Visitor(ba.Web):
+            def __init__(self, ip): self.client_address, self.sent = (ip, 1), None
+            def send(self, body, ct='', code=200, cache=''): self.sent = (code, body)
+        self.put('a.py', 'print(1)')
+        was, ba.SHELF = ba.SHELF, self.shelf
+        try:
+            for ip, here in (('192.168.1.20', False), ('127.0.0.1', True)):
+                v = Visitor(ip)
+                v.apps('/api/apps')
+                self.assertEqual(('files' in v.sent[1], bool(v.sent[1]['sites'])), (here, True))
+                v.apps('/api/apps/look/' + self.files()['a.py']['id'])
+                self.assertEqual(v.sent[0], 200 if here else 403)
+        finally: ba.SHELF = was
 
 
 class Checkups(unittest.TestCase):
