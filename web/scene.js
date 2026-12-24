@@ -212,6 +212,8 @@ const KIND_ART = {
   other: (g, x, y) => { box(g, [x, y + 12, 34, 20], 4, CHIP, METAL, 2); box(g, [x + 34, y + 16, 13, 12], 1, METAL); },
 };
 const PINMAP = { 3: 2, 5: 3, 7: 4, 8: 14, 10: 15, 11: 17, 12: 18, 13: 27, 15: 22, 16: 23, 18: 24, 19: 10, 21: 9, 22: 25, 23: 11, 24: 8, 26: 7, 27: 0, 28: 1, 29: 5, 31: 6, 32: 12, 33: 13, 35: 19, 36: 16, 37: 26, 38: 20, 40: 21 };
+/* the header pin under a finger, once the header is big enough to aim at */
+export const hitPin = (sx, sy) => { const [x, y] = toWorld(sx, sy), [hx, hy, w, h] = N.header.r, c = Math.max(0, Math.min(19, Math.round((x - hx - 9) / ((w - 18) / 19)))); return c * 2 + (y - hy > h / 2 ? 1 : 2); };
 export function pinState(i, pins) { if (i === 1 || i === 17) return { k: 'pw', t: '3.3 V supply' }; if (i === 2 || i === 4) return { k: 'pw', t: '5 V supply' }; const n = PINMAP[i]; if (n == null) return { k: 'gnd', t: 'Ground' }; const p = pins.find(q => q.n === n); return { k: p?.lvl === 'hi' ? 'hi' : 'lo', n, p, t: 'GPIO ' + n }; }
 
 function drawTick(g) {

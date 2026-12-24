@@ -1,5 +1,7 @@
 """Run with: python3 -m unittest discover tests"""
+import contextlib
 import http.client
+import io
 import json
 import os
 import shutil
@@ -15,6 +17,7 @@ sys.path.insert(0, os.path.join(ROOT, 'server'))
 import berry_alive as ba  # noqa: E402
 import checkup  # noqa: E402
 import demo  # noqa: E402
+import pins  # noqa: E402
 import terminal  # noqa: E402
 
 
@@ -139,6 +142,7 @@ class WholeServer(unittest.TestCase):
             self.assertEqual(self.ask(start, method='OPTIONS')[0], 501)
             self.assertEqual(self.ask('/api/state', method='POST', headers=(ours,))[0], 404)
             self.assertEqual(self.ask(start, method='POST', headers=(ours, ('Origin', 'http://localhost')))[0], 200)
+            self.assertEqual(self.ask('/api/switch', method='POST')[0], 403)
             self.assertEqual(self.ask(start, method='POST', headers=(ours,))[0], 409)
             self.assertEqual(self.ask('/api/checkup/stop', method='POST', headers=(ours,))[0], 200)
             for _ in range(40):
@@ -149,6 +153,95 @@ class WholeServer(unittest.TestCase):
             self.assertEqual(self.ask(start, method='POST', headers=(ours,))[0], 409)          # it rests between check-ups
         finally: ba.CHECK = None
         self.assertEqual(self.ask(start, method='POST', headers=(ours,))[0], 403)              # look-only
+
+
+class LivePins(unittest.TestCase):
+    class Board:
+        def __init__(self): self.state, self.writes, self.busy, self.stuck = {}, [], None, False
+        def read(self, n): return self.state.get(n, ('ip', False))
+        def used_by(self, n): return self.busy
+        def write(self, n, high):
+            self.writes.append((n, high))
+            if not self.stuck: self.state[n] = ('op', high)
+            return True
+
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.path, self.said, self.board = os.path.join(d.name, 'pins'), [], self.Board()
+        self.pins = pins.Pins(self.board, self.said.append, self.path)
+        self.name({'n': 17, 'name': 'Lamp', 'network': True}, {'n': 27, 'name': 'Relay', 'reverse': True}, {'n': 22, 'name': 'Bell', 'network': True, 'press': True})
+
+    def name(self, *p):
+        with open(self.path, 'w') as f: json.dump(p, f)
+        self.pins.at = None
+
+    def test_only_named_pins_and_only_from_where_the_owner_said(self):
+        for n, on, here in ((4, True, True), (0, True, True), ('17', True, True), (17.0, True, True), (True, True, True), (None, True, True), (17, 'yes', True), (17, None, True), (17, 1, True), ([17], True, True), (27, True, False)):
+            self.assertTrue(self.pins.switch(n, on, here), (n, on, here))
+        self.assertEqual(self.board.writes, [])
+        self.assertIsNone(self.pins.switch(17, True, False))
+        self.assertIsNone(self.pins.switch(27, True, True))
+        self.assertEqual(self.board.writes, [(17, True), (27, False)])                          # a reversed relay switches on when the pin is low
+        self.assertEqual(self.said, ['Lamp switched on', 'Relay switched on'])
+
+    def test_a_pin_with_another_job_is_left_alone(self):
+        self.board.state[17] = ('a0', True)
+        self.assertIn('busy', self.pins.switch(17, True, True))
+        self.board.state.clear()
+        self.board.busy = 'w1-gpio'
+        self.assertIn('w1-gpio', self.pins.switch(17, True, True))
+        self.assertEqual(self.board.writes, [])
+
+    def test_it_says_so_when_nothing_happened(self):
+        self.board.stuck = True
+        self.assertIn('did not switch', self.pins.switch(17, True, True))
+        self.assertEqual(self.said, [])
+
+    def test_no_chattering_relays(self):
+        self.assertIsNone(self.pins.switch(17, True, True))
+        self.assertEqual(self.pins.switch(17, False, True), 'One moment.')
+
+    def test_a_push_button_always_lets_go(self):
+        self.assertIsNone(self.pins.switch(22, True, True))
+        self.assertEqual(self.board.state[22], ('op', True))
+        time.sleep(pins.PRESS_S + .2)
+        self.assertEqual(self.board.state[22], ('op', False))
+        self.assertIsNone(self.pins.switch(22, True, True))
+        self.pins.close()                                                                      # the server stops in the middle of a press
+        self.assertEqual(self.board.state[22], ('op', False))
+
+    def test_the_real_pin_tool_is_asked_correctly(self):
+        with tempfile.TemporaryDirectory() as d:
+            tool, log = os.path.join(d, 'pinctrl'), os.path.join(d, 'log')
+            with open(tool, 'w') as f: f.write(f'#!/bin/sh\necho "$@" >> {log}\n[ "$1" = get ] || {{ echo "$4" > {d}/level; exit 0; }}\nif [ -e {d}/level ]; then echo "17: op $(cat {d}/level) pd | $([ $(cat {d}/level) = dh ] && echo hi || echo lo) // GPIO17 = output"; else echo "17: no    pd | -- // GPIO17 = none"; fi\n')
+            os.chmod(tool, 0o755)
+            was = os.environ['PATH']
+            os.environ['PATH'] = d + os.pathsep + was
+            try:
+                real = pins.Real()
+                self.assertEqual(real.read(17), ('no', False))
+                self.pins.probe = real
+                self.assertIsNone(self.pins.switch(17, True, True))
+                self.assertEqual(real.read(17), ('op', True))
+            finally: os.environ['PATH'] = was
+            with open(log) as f: self.assertIn('set 17 op dh\n', f.read())
+
+    def test_the_page_shows_what_was_read(self):
+        read = [{'n': 17, 'mode': 'ip', 'lvl': 'hi'}, {'n': 27, 'mode': 'op', 'lvl': 'lo'}, {'n': 22, 'mode': 'op', 'lvl': 'lo'}]
+        self.assertEqual({p['n']: p['on'] for p in self.pins.live(read)}, {17: None, 27: True, 22: False})
+        self.assertEqual({p['on'] for p in self.pins.live(None)}, {None})
+
+    def test_a_damaged_list_gives_no_switches(self):
+        for text in ('', '{', '5', '[5, null, {"n": 99, "name": "x"}, {"n": 0, "name": "x"}, {"n": true, "name": "x"}, {"n": 17, "name": ""}, {"n": 17}]'):
+            with open(self.path, 'w') as f: f.write(text)
+            self.assertEqual(pins.load(self.path), [], text)
+
+    def test_the_owners_command(self):
+        with contextlib.redirect_stdout(io.StringIO()):
+            for args, code in ((['4', 'Fish', 'tank', '--press'], 0), (['1', 'x'], 2), (['28', 'x'], 2), (['5'], 2), (['5', 'x' * 25], 2), (['5', 'x', '--loud'], 2), (['27', '--remove'], 0), (['27', '--remove'], 1), ([], 0)):
+                self.assertEqual(pins.main(args, self.path), code, args)
+        self.assertEqual([(p['n'], p['name'], p['press'], p['network']) for p in pins.load(self.path)], [(4, 'Fish tank', True, False), (17, 'Lamp', False, True), (22, 'Bell', True, True)])
 
 
 class Checkups(unittest.TestCase):

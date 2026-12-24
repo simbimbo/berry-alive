@@ -4,8 +4,11 @@
 
 The page says "Demo" for as long as these are shown, so they cannot be mistaken for a real Pi.
 """
+import json
 import math
+import os
 import random
+import tempfile
 import time
 
 NAMES = {'pi5': 'Raspberry Pi 5', 'pi4': 'Raspberry Pi 4 B', 'pi3': 'Raspberry Pi 3 B+', 'zero': 'Raspberry Pi Zero 2 W'}
@@ -21,6 +24,7 @@ class Demo:
     def __init__(self, board, server):
         self.board, self.srv, self.t0 = board if board in NAMES else 'pi5', server, time.time()
         self.rnd = random.Random(7)
+        self.high = {17: False, 27: True}
         self.doing, self.since = None, 0                  # the step of a check-up that is being acted out
         self.server_state = {'services': [{'n': n, 'd': d, 'ok': True, 'cpu_s': c, 'rs': 0, 'pid': 0} for n, d, c in
                              (('home-assistant', 'Home Assistant', 5210.4), ('NetworkManager', 'Network Manager', 81.2), ('ssh', 'OpenBSD Secure Shell server', 4.1), ('cron', 'Regular background jobs', 1.9))]}
@@ -43,6 +47,17 @@ class Demo:
     def begin_work(self, seconds): self.doing, self.since = 'workout', time.time()
 
     def end_work(self): self.doing = None
+
+    # Pretend pins: a lamp and a push button that only exist in here.
+    def switches(self):
+        import pins
+        path = os.path.join(tempfile.mkdtemp(), 'pins')
+        with open(path, 'w') as f: json.dump([{'n': 17, 'name': 'Desk lamp', 'network': True}, {'n': 22, 'name': 'Doorbell', 'network': True, 'press': True}, {'n': 27, 'name': 'Greenhouse fan', 'network': True, 'reverse': True}], f)
+        class Pretend:
+            def read(_, n): return ('op', self.high[n]) if n in self.high else ('ip', False)
+            def write(_, n, high): self.high[n] = high; return True
+            def used_by(_, n): return None
+        return pins.Pins(Pretend(), lambda text: self.srv.H.event('pin', 'info', text, '', 'header'), path)
 
     def past_checkups(self):
         import checkup
@@ -94,7 +109,7 @@ class Demo:
               'fan': {'rpm': int(2400 + 2600 * burst), 'pwm': int(30 + 40 * burst)} if five else None, 'top': [{'pid': 0, 'name': e['n'], 'user': 'pi', 'kern': e['n'] == 'Kernel', 'cpu': e['cpu'], 'mb': e['mb']} for e in sorted(beads, key=lambda e: -e['cpu'])[:12]],
               'berry': beads, 'nkinds': len(beads), 'nproc': 212, 'jobs': [{'text': 'Transferring files', 'tgt': 'net'}] if burst > .3 else [], 'self': 1.4,
               'power': {'rails': rails, 'watts': round(sum(x['w'] for x in rails), 2) if five else None, 'vin': round(5.08 - load / 1000, 3) if five else None, 'flags': 0x10001 if busy > .3 and b == 'pi3' else 0},
-              'pins': [{'n': i, 'mode': 'op' if i in (17, 27) else 'a0' if i in (2, 3) else 'ip', 'pull': 'pu' if i < 9 else 'pd', 'lvl': 'hi' if i < 9 or (i == 17 and t % 4 < 2) else 'lo', 'use': {2: 'SDA1', 3: 'SCL1', 17: 'output', 27: 'output'}.get(i, 'input')} for i in range(28)],
+              'pins': [{'n': i, 'mode': 'op' if i in self.high else 'a0' if i in (2, 3) else 'ip', 'pull': 'pu' if i < 9 else 'pd', 'lvl': 'hi' if i < 9 or self.high.get(i) else 'lo', 'use': {2: 'SDA1', 3: 'SCL1', **{k: 'output' for k in self.high}}.get(i, 'input')} for i in range(28)],
               'route': {'ms': round(w(t, 37, 2, 6), 1), 'gw': True}, 'wifi': {'ssid': 'Demo network', 'rate': '433 Mbit/s', 'chan': 44, 'ghz': 5.2}, 'conn': {'ssh': 1, 'web': 1, 'listen': [22, 1883, 8123, self.srv.PORT]}, 'store': store,
               'root': {'size': 64 * GB, 'used': 23 * GB, 'free': 41 * GB, 'on': 'mmcblk0'}, 'pcie': {'nvme0n1': {'gts': '8.0', 'x': '1'}} if five else {}, 'screens': [{'port': 'HDMI', 'mode': '1920x1080'}] if b != 'zero' else [], 'ins': [], 'crash': {}, 'rating': 5000 if five else None}
         return st if live else self.srv.make_row(st)

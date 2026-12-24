@@ -76,6 +76,15 @@ function checkupPage() {
     note('It changes no settings. It writes one 64 MB test file and deletes it, and it stops early if the processor gets too hot.') };
 }
 
+/* ---------- live pins: switches for what the owner has wired up and named ---------- */
+export const switchTile = w => `<button type="button" class="sw${w.press ? ' press' : ''}" data-key="sw${w.n}" data-sw="${w.n}" aria-pressed="${!!w.on}" data-own="data-busy"><i></i><b>${esc(w.name)}</b><span>${w.press ? (w.on ? 'Pressed' : 'Press') : w.on == null ? 'Not used yet' : w.on ? 'On' : 'Off'}</span></button>`;
+const pinSwitch = q => {
+  const w = V.live?.switches || [], mine = w.find(x => x.n === q?.n);
+  if (mine) return `<div class="swl" data-key="mine">${switchTile(mine)}</div>`;
+  if (!q?.p || q.n < 2 || !['no', 'ip'].includes(q.p.mode) || !V.live?.check) return '';
+  return `<div data-key="how">${note('Want to switch something with this pin? Wire it up, then name it at the Pi:')}<code class="how">sudo berry-pin ${q.n} "Desk lamp"</code></div>`;
+};
+
 /* ---------- pages ---------- */
 const pages = {
   pi: s => { const m = s.model, open = Object.keys(N).filter(k => N[k].l && !N[k].page), out = ['net', 'psu', 'scope', 'berry', 'screen', 'usb', 'ssd0', 'ssd1']; return { t: m.name, h: lead(`${m.host}, running for ${dur(s.up || 0)}.`) + nums([[n0(s.cpu.pct), '%', 'processor'], s.temp.soc != null && [n0(s.temp.soc), '°C', 'temperature'], s.power?.watts != null && [n0(s.power.watts, 1), 'W', 'power']]) + rows('On the board', open.filter(k => !out.includes(k) && !k.startsWith('dev:')).map(k => ({ k: N[k].name, go: k }))) + rows('Around it', open.filter(k => out.includes(k) || k.startsWith('dev:')).map(k => ({ k: N[k].name, go: k }))) + rows('About', [{ k: 'Model', s: m.full, src: '/proc/device-tree/model' }, { k: 'Berry Alive', v: V.live?.v }]) }; },
@@ -102,8 +111,8 @@ const pages = {
     const pins = s.pins || [], sel = V.pin || 0, q = sel ? pinState(sel, pins) : null, used = pins.filter(p => !['no', 'ip'].includes(p.mode));
     return {
       t: 'GPIO header', h: (s.past ? past(s) : lead(!pins.length ? 'The pins cannot be read on this system. That needs the pinctrl tool.' : used.length ? `${used.length} of 28 pins ${used.length > 1 ? 'have' : 'has'} a job. The rest are inputs or switched off.` : 'All 28 pins are inputs or switched off, free to use.')) +
-        `<div class="pins" data-key="pins">${Array.from({ length: 40 }, (_, i) => i < 20 ? i * 2 + 2 : (i - 20) * 2 + 1).map(i => { const p = pinState(i, pins); return `<button type="button" data-pin="${i}" data-k="${p.k}" aria-pressed="${sel === i}" aria-label="Pin ${i}, ${p.t}"></button>`; }).join('')}</div><div class="lg"><span><i style="--c:var(--ok)"></i>High</span><span><i style="--c:var(--power)"></i>Supply</span><span><i style="--c:#000"></i>Ground</span><span><i style="--c:var(--gold)"></i>Low or off</span></div>` +
-        (q ? rows(`Pin ${sel}`, [{ k: q.t, v: q.p ? { hi: 'High', lo: 'Low' }[q.p.lvl] || 'Off' : '' }, q.p && { k: 'Set up as', v: q.p.mode === 'no' ? 'nothing' : q.p.use }, q.p && { k: 'Rest state', v: { pu: 'pulled up', pd: 'pulled down' }[q.p.pull] || 'floating', src: 'pinctrl' }]) : note('Tap a pin. The top row is the one at the edge of the board.')) + rows('Pins with a job', used.map(p => ({ k: 'GPIO ' + p.n, v: p.lvl === 'hi' ? 'High' : 'Low', s: p.use }))),
+        (!s.past && V.live?.switches?.length ? `<div class="swl" data-key="all">${V.live.switches.filter(w => w.n !== q?.n).map(switchTile).join('')}</div>` : '') + `<div class="pins" data-key="pins">${Array.from({ length: 40 }, (_, i) => i < 20 ? i * 2 + 2 : (i - 20) * 2 + 1).map(i => { const p = pinState(i, pins); return `<button type="button" data-pin="${i}" data-k="${p.k}" aria-pressed="${sel === i}" aria-label="Pin ${i}, ${p.t}"></button>`; }).join('')}</div><div class="lg"><span><i style="--c:var(--ok)"></i>High</span><span><i style="--c:var(--power)"></i>Supply</span><span><i style="--c:#000"></i>Ground</span><span><i style="--c:var(--gold)"></i>Low or off</span></div>` +
+        (q && !s.past ? pinSwitch(q) : '') + (q ? rows(`Pin ${sel}`, [{ k: q.t, v: q.p ? { hi: 'High', lo: 'Low' }[q.p.lvl] || 'Off' : '' }, q.p && { k: 'Set up as', v: q.p.mode === 'no' ? 'nothing' : q.p.use }, q.p && { k: 'Rest state', v: { pu: 'pulled up', pd: 'pulled down' }[q.p.pull] || 'floating', src: 'pinctrl' }]) : note('Tap a pin. The top row is the one at the edge of the board.')) + rows('Pins with a job', used.map(p => ({ k: 'GPIO ' + p.n, v: p.lvl === 'hi' ? 'High' : 'Low', s: p.use }))),
     };
   },
   sd: s => drive(s, 'mmcblk0', 'SD card', ['sd_r', 'sd_w']),

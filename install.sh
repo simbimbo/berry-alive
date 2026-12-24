@@ -18,7 +18,7 @@ Usage: sudo ./install.sh [options]
   --terminal network   the same, and also for other devices on your network.
                  The page is not encrypted, so only use this on a network you trust.
   --new-code     with --terminal: replace the code
-  --look-only    leave out the check-up and the terminal, so visitors can start nothing
+  --look-only    leave out the check-up, terminal and switches, so visitors can start nothing
   --uninstall    remove Berry Alive (keeps its recordings and tells you where they are)
 TEXT
 }
@@ -45,7 +45,8 @@ command -v systemctl >/dev/null || fail "This installer needs systemd. You can s
 if [ $ACTION = uninstall ]; then
   systemctl disable --now berry-alive.service berry-alive-terminal.service berry-alive-folders.timer 2>/dev/null || true
   rm -f $UNITS/berry-alive.service $UNITS/berry-alive-terminal.service $UNITS/berry-alive-folders.service $UNITS/berry-alive-folders.timer /etc/default/berry-alive
-  rm -rf $APP /run/berry-alive-folders $CODE
+  rm -rf $APP /run/berry-alive-folders $CODE /etc/berry-alive-pins
+  [ ! -L /usr/local/bin/berry-pin ] || rm -f /usr/local/bin/berry-pin
   systemctl daemon-reload
   echo "Berry Alive is removed."
   [ ! -d /var/lib/private/berry-alive ] || echo "Its recordings are still in /var/lib/private/berry-alive. Delete that folder if you don't want them."
@@ -78,6 +79,8 @@ chown -R root:root $APP.new
 chmod -R u=rwX,go=rX $APP.new
 rm -rf $APP
 mv $APP.new $APP
+chmod 755 $APP/server/pins.py
+[ -e /usr/local/bin/berry-pin ] && [ ! -L /usr/local/bin/berry-pin ] || ln -sfn $APP/server/pins.py /usr/local/bin/berry-pin
 
 groups=
 for g in video gpio systemd-journal; do getent group $g >/dev/null && groups="$groups $g"; done

@@ -5,7 +5,7 @@ It reads the Pi's own counters and streams them to the browser once a second.
 
 It answers private networks only, and never shows command lines or file contents. It changes nothing on the Pi: the one thing
 a visitor can start is the check-up (checkup.py). The terminal is a separate program that its owner has to turn on
-(terminal.py). Python standard library only, nothing to install.
+(terminal.py), and only pins the owner has named can be switched (pins.py). Python standard library only, nothing to install.
 
     python3 berry_alive.py               serve this Pi on port 3141
     python3 berry_alive.py --demo pi4    serve made-up readings, for working on the page without a Pi
@@ -31,6 +31,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
 import checkup
+import pins as live_pins
 import terminal
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -177,6 +178,7 @@ class History:
 
 H = None                                                  # set in main()
 CHECK = None                                              # set in main(), unless this Pi is look-only
+PINS = None                                               # the same
 
 
 # ------------------------------------------------------------------ fast readings, once a second
@@ -729,6 +731,7 @@ def read_all():
 
 def publish(st):
     global S, TICK
+    st['switches'] = PINS.live(st.get('pins')) if PINS else []
     st['check'], st['terminal'] = CHECK.live() if CHECK else None, not LOOK_ONLY
     row = [round(st['t'])] + make_row(st)
     st['row'], st['ev'] = row, EVENTS[-1]['id'] if EVENTS else 0
@@ -886,6 +889,14 @@ class Web(BaseHTTPRequestHandler):
             except (ValueError, OSError): body = None
             if not isinstance(body, dict) or op not in ('unlock', 'watch', 'type', 'size', 'lock', 'end'): return self.send({'error': 'Bad request.'}, code=400)
             return self.ask_terminal(op, body)
+        if self.path == '/api/switch' and PINS:
+            n = self.headers.get('Content-Length') or ''
+            try: body = json.loads(self.rfile.read(int(n))) if n.isdigit() and int(n) < 200 else None
+            except (ValueError, OSError): body = None
+            if not isinstance(body, dict): return self.send({'error': 'Bad request.'}, code=400)
+            no = PINS.switch(body.get('n'), body.get('on'), ipaddress.ip_address(self.client_address[0].split('%')[0]).is_loopback)
+            if not S.get('demo'): pins()                  # so the page shows the new reading at once
+            return self.send({'error': no} if no else {'ok': True}, code=409 if no else 200)
         if not CHECK: return self.send({'error': 'This Pi is set to look only.'}, code=403)
         if self.path == '/api/checkup/start':
             no = CHECK.start()
@@ -945,7 +956,7 @@ class Server(ThreadingHTTPServer):
 
 
 def main():
-    global H, CHECK, TERMINAL
+    global H, CHECK, PINS, TERMINAL
     demo = None
     if '--demo' in sys.argv:
         import demo as demo_module
@@ -954,6 +965,7 @@ def main():
         H = History(':memory:')
         demo.fill()
         if not LOOK_ONLY: CHECK = checkup.Checkup(sys.modules[__name__], demo, past=demo.past_checkups())
+        if not LOOK_ONLY: PINS = demo.switches()
         TERMINAL = os.path.join(tempfile.mkdtemp(), 'socket')
         pretend = terminal.Terminal('00:' + terminal.fingerprint('12345678', b'\0'), True, [sys.executable, '-B', os.path.join(ROOT, 'server', 'demo_shell.py')])
         threading.Thread(target=terminal.serve(pretend, TERMINAL).serve_forever, daemon=True).start()
@@ -962,6 +974,7 @@ def main():
         os.makedirs(STATE, exist_ok=True)
         H = History(os.path.join(STATE, 'history.db'))
         if not LOOK_ONLY: CHECK = checkup.Checkup(sys.modules[__name__], checkup.Real(sys.modules[__name__]), H.add_checkup, H.checkups())
+        if not LOOK_ONLY: PINS = live_pins.Pins(live_pins.Real(), lambda text: H.event('pin', 'info', text, '', 'header'))
         find_hwmon()
         SLOW['rating'] = supply_rating()
         storage()
@@ -974,6 +987,7 @@ def main():
 
     def bye(*_):
         if CHECK: CHECK.probe.end_work()
+        if PINS: PINS.close()
         H.flush()
         os._exit(0)
     signal.signal(signal.SIGTERM, bye)

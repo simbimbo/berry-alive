@@ -16,6 +16,21 @@ Is it the power supply, the heat, the card or the Wi-Fi? Press **Check-up** and 
 
 Change something, such as the case, the card or the power supply, and check again. It shows what got better.
 
+## Switch real things
+
+Wire a relay board or an LED to the Pi, give the pin a name, and it becomes a big switch on the touchscreen and the web page:
+
+```sh
+sudo berry-pin 17 "Desk lamp"            # a switch on the Pi's own screen
+sudo berry-pin 17 "Desk lamp" --network  # and from your phone
+sudo berry-pin 22 "Doorbell" --press     # a push button: on for half a second
+sudo berry-pin 17 --remove
+```
+
+17 is the GPIO number. Tap the header on the picture to find it. If your relay board works the other way round, add `--reverse`. The switch shows what the pin really does: it is read back after every tap.
+
+**Mind the wiring.** A pin can drive a small LED through a resistor, and nothing bigger. Use a relay or driver board for everything else, and never connect a pin to mains power. A switch stays as it is if Berry Alive stops. What happens at a restart depends on the pin and your board, so don't use this for anything that could be dangerous when it is on, off or stuck.
+
 ## Use the terminal
 
 A real terminal on the touchscreen or in the browser, made for people who don't live in one. Tap a ready-made command such as **Free space** or **Busiest programs**, and see the real command behind it. Commands that change something are typed for you, and nothing runs until you press Enter. It has its own on-screen keyboard, and keys for Esc, Tab, Ctrl and Stop.
@@ -48,7 +63,7 @@ Then open `http://YOUR-PI.local:3141` on any device on the same network. (3141, 
 | `--allow 100.64.0.0/10` | Also answers another network, such as a VPN |
 | `--terminal` | Turns on the terminal, on the Pi's own screen. Add `network` for other devices too |
 | `--new-code` | With `--terminal`: replaces the code |
-| `--look-only` | Leaves out the check-up and the terminal, so visitors can start nothing |
+| `--look-only` | Leaves out the check-up, the terminal and the switches, so visitors can start nothing |
 | `--uninstall` | Removes it |
 
 To update, run `git pull` and then `sudo ./install.sh` again with the same options.
@@ -82,6 +97,7 @@ So far it has only been tested on a real **Raspberry Pi 5**. The other drawings 
 - It only answers private network addresses. **Anyone on your network can open the page**, and there is no password. They can see program names, connected devices, the Wi-Fi network's name and which ports are open. Don't install it on a network you don't trust.
 - It never shows the arguments of a command, the contents of a file or people's account names.
 - The check-up is the only thing a visitor can start without a code, and anyone on your network can start it. It changes no settings. It writes one 64 MB test file and deletes it, runs one at a time, rests in between, and stops early if the processor reaches 82 °C. Other programs go first while it runs. `--look-only` leaves it out.
+- Only pins you have named at the Pi can be switched. With `--network`, anyone on your network can switch them, without a code. The names are visible on the page. A pin that a driver or another program holds is left alone, as far as the system can tell.
 - The terminal is off unless you turn it on. It is a separate program that runs as you and checks the code itself. Five wrong codes make it pause, and each one after that makes it pause longer. **The page is not encrypted**, so with `--terminal network` someone who can listen in on your network could read the code and what you type. Only use that on a network you trust, and never open it to the internet. Opening it, or trying a wrong code, shows up in the list of what happened.
 - Other web pages cannot start anything behind your back. The server only accepts these requests from its own page.
 - It runs as a throwaway system account that can write only to its own recordings.
@@ -103,6 +119,7 @@ Demo mode shows made-up readings, so you can work on the page without a Pi. The 
 | `server/berry_alive.py` | Reads the Pi, records, serves |
 | `server/checkup.py` | The check-up and its verdicts |
 | `server/workout.py` | The hard work one core does during a check-up |
+| `server/pins.py` | Live pins, and the `berry-pin` command |
 | `server/terminal.py` | The terminal: the code and the shell |
 | `server/demo.py` | Made-up readings |
 | `web/scene.js` | The picture. Board layouts are at the top, in millimetres |

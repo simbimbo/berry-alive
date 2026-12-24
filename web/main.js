@@ -1,9 +1,9 @@
 /* Moving around, time travel, the tour and the live connection. */
-import { $, C, LAYERS, calm, kiosk, clamp, clock, day, get, morph } from './lib.js';
+import { $, C, LAYERS, calm, kiosk, clamp, clock, day, get, morph, post } from './lib.js';
 import * as Sc from './scene.js';
 import { D, col, paint, wire } from './chart.js';
 import { openTerm, closeTerm, isOpen, isUnlocked, onMove } from './term.js';
-import { page, exists, onData, toggleSrc, drop, checkup } from './pages.js';
+import { page, exists, onData, toggleSrc, drop, checkup, switchTile } from './pages.js';
 
 const { V, N } = Sc, stack = [];
 let cursor = null, hours = 24, replay = null, lastEv = 0, online = false, evs = [];
@@ -20,7 +20,7 @@ const nodeOf = id => {
   if (k === 'checkup') { const at = V.live?.check?.step; return at === 'storage' ? nodeOf('root') : at === 'net' ? 'net' : at ? 'soc' : null; }
   return null;
 };
-const fit = () => { V.bot = $('#layers').offsetHeight ? 96 : 46; };                    // leave room for the row of flow buttons when it is there
+const fit = () => { V.bot = $('#layers').offsetHeight ? 96 : 46; V.top = $('#switches').offsetHeight ? 118 : 44; };                    // leave room for the row of flow buttons when it is there
 function show(how) {
   const id = stack.at(-1), open = !!id, n = id && nodeOf(id);
   document.body.classList.toggle('open', open); $('#insp').hidden = !open; fit();
@@ -56,14 +56,14 @@ function apply() {
   const r = cursor != null && near(cursor), s = r ? pastState(r) : V.live;
   const at = V.live.check?.step; if (at !== checkAt) { checkAt = at; if (stack.at(-1) === 'checkup') { stopTour(); show('tour'); if (!at) $('#ibody').scrollTop = 0; } }
   V.S = s; V.recent = r ? (D.recent[0]?.[0] < cursor - 60 ? D.recent : D.hist).filter(q => q[0] <= cursor) : D.recent;
-  Sc.setFlows(s); Sc.setBeads(s); V.tick = 1; render(); header(); drawLine();
+  Sc.setFlows(s); Sc.setBeads(s); V.tick = 1; render(); header(); drawLine(); switches();
 }
 
 /* ---------- details panel ---------- */
 let queued = 0;
 function render() { if (!stack.length || !V.S) return; const p = page(stack.at(-1), V.S); $('#ititle').textContent = p.t; morph($('#ibody'), p.h); $('#back').hidden = stack.length < 2; $('#ibody').querySelectorAll('canvas[data-chart]').forEach(paint); }
 onData(() => { if (!queued) { queued = 1; requestAnimationFrame(() => { queued = 0; render(); }); } });
-$('#ibody').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; stopTour(); const d = b.dataset; if (d.go) go(d.go); else if (d.check) { if (d.check === 'start') seek(null); checkup(d.check); } else if (d.src) { toggleSrc(d.src); render(); } else if (d.span) { D.span = d.span; render(); } else if (d.pin) { V.pin = +d.pin; render(); } });
+$('#ibody').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; stopTour(); const d = b.dataset; if (d.go) go(d.go); else if (d.sw) flick(b); else if (d.check) { if (d.check === 'start') seek(null); checkup(d.check); } else if (d.src) { toggleSrc(d.src); render(); } else if (d.span) { D.span = d.span; render(); } else if (d.pin) { V.pin = +d.pin; render(); } });
 $('#back').onclick = () => { stopTour(); back(); };
 $('#close').onclick = () => { stopTour(); close(); };
 $('#home').onclick = () => { stopTour(); closeTerm(); V.layer = null; layerBar(); if (stack.length) close(); else Sc.fly(Sc.homeCam()); };
@@ -71,6 +71,14 @@ $('#check').onclick = () => { stopTour(); stopPlay(); seek(null); go('checkup', 
 const shell = () => { if (isOpen()) closeTerm(); else { stopTour(); stopPlay(); stack.length = 0; openTerm(); } show(); };
 $('#shell').onclick = shell; onMove(() => { if (V.live) show(); });
 $('#say').onclick = () => { stopTour(); go('insights', 'root'); };
+
+/* ---------- live pins ---------- */
+async function flick(b) {
+  const w = V.live?.switches?.find(x => x.n === +b.dataset.sw); if (!w || b.dataset.busy) return; stopTour(); if (cursor != null) return seek(null); b.dataset.busy = 1;
+  try { await post('api/switch', { n: w.n, on: w.press || !w.on }); } catch (e) { toast(e.message, C.warn); } finally { setTimeout(() => { delete b.dataset.busy; }, 450); }
+}
+function switches() { const l = cursor == null && V.live?.switches || []; morph($('#switches'), l.map(switchTile).join('')); if ($('#switches').hidden !== !l.length) { $('#switches').hidden = !l.length; if (!stack.length) show(); } }
+$('#switches').onclick = e => { const b = e.target.closest('[data-sw]'); if (b) flick(b); };
 
 /* ---------- top line ---------- */
 function header() {
@@ -134,17 +142,17 @@ st.onpointermove = e => {
 st.onpointerup = e => { pt.delete(e.pointerId); st.classList.remove('drag'); if (moved <= 7) tap(e.clientX, e.clientY); };
 st.onpointercancel = e => pt.delete(e.pointerId);
 /* On a small screen the beads are too small to aim at, so the first tap opens the whole berry. */
-function tap(x, y) { const id = Sc.hit(x, y); if (!id) return stack.length && close(); const n = id === 'berry' && V.S && !V.S.past && V.cam.k > .7 ? Sc.hitBead(x, y) : null; if (n) go('app:' + n, stack[0] === 'berry' ? undefined : 'root'); else go(id, 'root'); }
+function tap(x, y) { const id = Sc.hit(x, y), pin = id === 'header' && V.cam.k > 1.3 && Sc.hitPin(x, y); if (pin) V.pin = pin; if (!id) return stack.length && close(); const n = id === 'berry' && V.S && !V.S.past && V.cam.k > .7 ? Sc.hitBead(x, y) : null; if (n) go('app:' + n, stack[0] === 'berry' ? undefined : 'root'); else go(id, 'root'); }
 st.addEventListener('wheel', e => { e.preventDefault(); stopTour(); zoom(e.clientX, e.clientY, Math.exp(-e.deltaY * (e.ctrlKey ? .012 : .0016))); }, { passive: false });
 addEventListener('keydown', e => { if (isOpen()) return; if (e.key === 'Escape') { stopTour(); stack.length ? back() : Sc.fly(Sc.homeCam()); } else if (e.key === 'p' && !e.metaKey && !e.ctrlKey) go('pi', 'root'); });
 addEventListener('resize', () => { Sc.resize(); if (V.live) Sc.build(V.live); show(); drawLine(); });
 
 /* ---------- things that just happened ---------- */
+function toast(text, c, then) { const b = document.createElement('button'); b.type = 'button'; b.style.setProperty('--c', c); b.textContent = text; b.onclick = () => { then?.(); b.remove(); }; $('#toasts').append(b); setTimeout(() => b.remove(), 9000); while ($('#toasts').children.length > 3) $('#toasts').firstChild.remove(); }
 function happened(list) {
   for (const e of list) {
     const c = SEV[e.sev] || C.gold, id = nodeOf(e.tgt); if (N[id]) Sc.ripple(id, c);
-    const b = document.createElement('button'); b.type = 'button'; b.style.setProperty('--c', c); b.textContent = e.text; b.onclick = () => { stopTour(); go(exists(e.tgt) ? e.tgt : 'events', 'root'); b.remove(); };
-    $('#toasts').append(b); setTimeout(() => b.remove(), 9000); while ($('#toasts').children.length > 3) $('#toasts').firstChild.remove();
+    toast(e.text, c, () => { stopTour(); go(exists(e.tgt) ? e.tgt : 'events', 'root'); });
   }
 }
 
