@@ -10,6 +10,8 @@ OS=https://downloads.raspberrypi.com/raspios_arm64/images/raspios_arm64-2026-12-
 SHA=fd98e948713b5484e6a2d42bdffd994af2ddffabff0c0af6178d0792328f9278       # of the unpacked image, from Raspberry Pi's own list
 OWNER=berry NAME=berry-alive MORE=1700M
 fail() { echo "$1" >&2; exit 1; }
+# Past the memory and straight to the disk. A Pi whose own memory card has gigabytes waiting to be written stops answering, and its watchdog restarts it.
+write() { dd of="$1" bs=4M iflag=fullblock oflag=direct conv=sparse status=none; }
 
 [ "$(id -u)" = 0 ] || fail "Please run this with sudo."
 [ "$(uname -m)" = aarch64 ] || fail "This needs a 64-bit ARM machine, such as a Raspberry Pi."
@@ -24,7 +26,7 @@ echo "== Raspberry Pi OS"
 rm -f "$IMG" "$IMG.xz"
 for try in 1 2 3; do
   # Straight from the download into the image file, so it is never on the disk twice
-  if curl -fsSL --http1.1 "$OS" | xz -dc | tee >(sha256sum | cut -d' ' -f1 > "$TO/sum") | cp --sparse=always /dev/stdin "$IMG"; then
+  if curl -fsSL --http1.1 "$OS" | xz -dc -T1 | tee >(sha256sum | cut -d' ' -f1 > "$TO/sum") | write "$IMG"; then
     sleep 1; [ "$(cat "$TO/sum")" != $SHA ] || break
   fi
   echo "The download broke off."; [ $try != 3 ] || fail "It did not work three times. Try later."
@@ -33,7 +35,8 @@ rm -f "$TO/sum"
 truncate -s +$MORE "$IMG"
 echo ', +' | sfdisk -q -N 2 "$IMG"
 
-LOOP=$(losetup --find --show --partscan "$IMG") R=$(mktemp -d)
+LOOP=$(losetup --find --show --partscan --direct-io=on "$IMG") R=$(mktemp -d)
+echo 1 > "/sys/block/${LOOP#/dev/}/bdi/strict_limit"; echo 67108864 > "/sys/block/${LOOP#/dev/}/bdi/max_bytes"       # the same for what is changed inside the image
 undo() { set +e; for m in tmp dev/pts dev sys proc boot/firmware ''; do ! mountpoint -q "$R/$m" || umount "$R/$m"; done; rmdir "$R"; losetup -d "$LOOP"; }
 trap undo EXIT
 udevadm settle
@@ -48,6 +51,8 @@ printf '#!/bin/sh\nexit 101\n' > "$R/usr/sbin/policy-rc.d"; chmod 755 "$R/usr/sb
 mv "$R/etc/resolv.conf" "$TO/resolv.card"; cp -L /etc/resolv.conf "$R/etc/resolv.conf"
 inside apt-get -qq update
 inside apt-get -y -qq install chromium openssh-client > /dev/null
+echo "== Two apps, so that the first tap opens something"
+inside apt-get -y -qq --no-install-recommends install tuxpaint frozen-bubble > /dev/null
 inside apt-get clean
 rm -f "$R/usr/sbin/policy-rc.d" "$R/etc/resolv.conf"; mv "$TO/resolv.card" "$R/etc/resolv.conf"
 
@@ -86,6 +91,8 @@ for u in berry-alive berry-alive-screen berry-alive-store berry-alive-update ber
 [ "$(head -1 "$R/etc/berry-alive-options")" = $OWNER ] || no "the owner is not $OWNER"
 grep -q "^autologin-user=$OWNER" "$R/etc/lightdm/lightdm.conf" || no "the desktop does not open by itself"
 [ -x "$R/usr/bin/chromium" ] || no "there is no browser"
+for f in tuxpaint frozen-bubble; do [ -e "$R/usr/share/applications/$f.desktop" ] || no "$f is not there"; done
+grep -qw resize "$R/boot/firmware/cmdline.txt" || no "it would not grow to fill the card"
 [ -z "$bad" ] || fail "This card is not safe to give away."
 echo "  Good."
 rm -rf "$R"/var/log/apt/* "$R"/var/lib/apt/lists/lock "$R"/root/.bash_history
@@ -94,6 +101,7 @@ undo; trap - EXIT
 e2=$(losetup --find --show --partscan "$IMG"); udevadm settle; e2fsck -fn "${e2}p2" | tail -1; losetup -d "$e2"
 
 echo "== Packing"
-nice xz -T0 -3 "$IMG"
-sha256sum "$IMG.xz" | tee "$IMG.xz.sha256"
+nice xz -T3 -6 -c "$IMG" | write "$IMG.xz"
+xz -t "$IMG.xz"; rm "$IMG"
+(cd "$TO" && sha256sum "${IMG##*/}.xz" | tee "${IMG##*/}.xz.sha256")
 ls -lh "$IMG.xz"

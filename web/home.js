@@ -140,26 +140,23 @@ export function zonePage(s, part) {
     (Intl.supportedValuesOf ? `<div data-key="parts"><h2>Somewhere else</h2><div class="dls">${PARTS.map(p => pick('p' + p, false, p, 'Choose a city', `data-go="zone:${p}"`)).join('')}</div></div>` : '') };
 }
 
-/* ---------- the welcome: three short steps, once, and two more on a ready-made card ---------- */
+/* ---------- the welcome: three short steps, once, and the country as well on a ready-made card. A password can wait: it is asked for when something needs one ---------- */
 const KEY = 'berry.welcomed'; let mem = false;
 export const welcomed = () => { try { return mem || !!localStorage.getItem(KEY); } catch { return mem; } };
 export const done = () => { mem = true; try { localStorage.setItem(KEY, '1'); } catch { /* it is asked again next time */ } };
-const steps = n => { const all = card() ? ['1', 'c', '2', 'pw', '3'] : ['1', '2', '3'], at = all.indexOf(String(n)) + 1; return `<div class="dots" data-key="steps" aria-label="Step ${at} of ${all.length}">${all.map((x, i) => `<i class="${i < at ? 'on' : ''}"></i>`).join('')}</div>`; };
+const steps = n => { const all = card() ? ['1', 'c', '2', '3'] : ['1', '2', '3'], at = all.indexOf(String(n)) + 1; return `<div class="dots" data-key="steps" aria-label="Step ${at} of ${all.length}">${all.map((x, i) => `<i class="${i < at ? 'on' : ''}"></i>`).join('')}</div>`; };
 export function hiPage(s, n) {
   if (n === '1') return { t: 'Hello!', h: steps(1) + `<p class="lead"><b>This is your ${esc(s.model.name)}.</b> It is a small computer, and you cannot break it by looking around.</p>` + lead('The berry is alive: every red bead is a program that is running right now.') + '<button type="button" class="do" data-key="next" data-go="' + (card() ? 'hi:c' : 'hi:2') + '">Next</button>' };
   if (n === 'c') { const p = countryPage(s); return card()?.country ? { ...p, h: p.h + '<button type="button" class="do" data-key="next" data-go="hi:2">Next</button>' } : p; }
-  if (n === 'pw') {
-    const v = card(); if (!v) return none('Password'); if (open != null) return { t: 'Choose a password', h: passwordBody(v) };
-    return { t: v.fresh ? 'A password for later' : 'Your password is set', h: steps('pw') + passwordBody(v) + `<button type="button" class="do${v.fresh ? ' stop' : ''}" data-key="next" data-go="hi:3">${v.fresh ? 'Do this later' : 'Next'}</button>` };
-  }
   if (n === '2') {
     const body = wifiBody(), typing = open != null, ok = online(), busy = cache.air?.v?.job && !cache.air.v.job.done;
     if (typing || busy) return { t: typing ? open : 'Get online', h: body };
-    return { t: ok ? 'You are online' : 'Get online', h: steps(2) + (ok ? lead('Your Pi can reach the internet.') + (early() ? waiting() : `<p class="lead" data-key="now">${esc(itIs())} Is that right?</p>`) : body) + `<button type="button" class="do${ok ? '' : ' stop'}" data-key="next" data-go="${card() ? 'hi:pw' : 'hi:3'}">${!ok ? 'Do this later' : early() ? 'Next' : 'Yes, next'}</button>${ok ? '<button type="button" class="do stop" data-key="zone" data-go="zone">' + (early() ? 'Choose where you are' : 'The time is wrong') + '</button>' : ''}` };
+    return { t: ok ? 'You are online' : 'Get online', h: steps(2) + (ok ? lead('Your Pi can reach the internet.') + (early() ? waiting() : `<p class="lead" data-key="now">${esc(itIs())} Is that right?</p>`) : body) + `<button type="button" class="do${ok ? '' : ' stop'}" data-key="next" data-go="hi:3">${!ok ? 'Do this later' : early() ? 'Next' : 'Yes, next'}</button>${ok ? '<button type="button" class="do stop" data-key="zone" data-go="zone">' + (early() ? 'Choose where you are' : 'The time is wrong') + '</button>' : ''}` };
   }
   const v = shelf(), st = v?.store && live('store', 'api/store', 5000).v, small = s.mem && s.mem.total < 1900, has = id => st?.apps.find(a => a.id === id && !(a.big && small));
-  const l = [['bubble', 'game', 'storage', 'Play a game'], ['tuxpaint', 'draw', 'power', 'Draw something'], ['scratch', 'code', 'net', 'Make my own game'], ['thonny', 'code', 'compute', 'Learn to program'], ['office', 'write', 'usb', 'Write a letter']].filter(x => has(x[0])).filter((x, i, a) => x[0] !== 'thonny' || !a.some(y => y[0] === 'scratch'));
-  return { t: 'What would you like to do?', h: steps(3) + `<div class="bigs" data-key="picks">${l.map(([id, i, c, name]) => tile(id, i, c, name, 'With ' + has(id).name, `data-home="first/${id}"`)).join('')}${tile('around', 'look', 'compute', 'Just look around', 'Go to the home screen', 'data-home="around"')}</div>` };
+  const l = [['bubble', 'game', 'storage', 'Play a game'], ['tuxpaint', 'draw', 'power', 'Draw something'], ['scratch', 'code', 'net', 'Make my own game'], ['thonny', 'code', 'compute', 'Learn to program'], ['office', 'write', 'usb', 'Write a letter']].filter(x => has(x[0])).filter((x, i, a) => x[0] !== 'thonny' || !a.some(y => y[0] === 'scratch'))
+    .sort((a, b) => has(b[0]).in - has(a[0]).in);      // what is already here opens with this one tap
+  return { t: 'What would you like to do?', h: steps(3) + `<div class="bigs" data-key="picks">${l.map(([id, i, c, name]) => tile(id, i, c, name, 'With ' + has(id).name, has(id).in && st.opens && has(id).open ? `data-app="start/${has(id).open}"` : `data-home="first/${id}"`)).join('')}${tile('around', 'look', 'compute', 'Just look around', 'Go to the home screen', 'data-home="around"')}</div>` };
 }
 
 /* ---------- what the buttons do. Moving around belongs to main.js ---------- */
