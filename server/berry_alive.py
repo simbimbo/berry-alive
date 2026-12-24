@@ -377,6 +377,11 @@ def app_name(comm, argv):
     return comm
 
 
+def only_asking(argv):
+    """apt working out what it would do, which installs nothing."""
+    return bool(argv) and os.path.basename(argv[0]) in ('apt', 'apt-get') and bool({'-s', '--print-uris'} & set(argv))
+
+
 def owner(uid):
     """System accounts by name. People's account names are not shown, because anyone on the network can see the page."""
     if 1000 <= uid < 60000: return 'a person'
@@ -402,7 +407,7 @@ def procs(t):
             try: user = owner(os.stat(f'/proc/{d}').st_uid)
             except OSError: continue
             name = app_name(comm, argv)
-            info = PINFO[key] = {'comm': comm, 'name': name, 'user': user, 'kern': d == '2' or f[1] == '2', 'job': next(((b, c) for r, b, c in JOBS if r.search(comm)), None)}
+            info = PINFO[key] = {'comm': comm, 'name': name, 'user': user, 'kern': d == '2' or f[1] == '2', 'job': None if only_asking(argv) else next(((b, c) for r, b, c in JOBS if r.search(comm)), None)}
         c = rate('p' + key, int(f[11]) + int(f[12]), t) / HZ * 100
         if info['job'] and c > .5: JOB_SEEN[info['job']] = t
         out.append({'pid': int(d), 'name': info['name'], 'user': info['user'], 'kern': info['kern'], 'cpu': round(c, 1), 'mb': round(int(f[21]) * PAGE / 1048576, 1)})

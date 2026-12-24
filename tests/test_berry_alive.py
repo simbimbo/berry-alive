@@ -456,6 +456,13 @@ class StartingThings(unittest.TestCase):
         finally: ba.SHELF = was
 
 
+class Jobs(unittest.TestCase):
+    def test_working_out_a_size_is_not_installing(self):
+        self.assertTrue(ba.only_asking(['apt-get', '-y', '-s', 'install', 'x']))
+        self.assertFalse(ba.only_asking(['apt-get', '-y', 'install', 'x']))
+        self.assertFalse(ba.only_asking([]))
+
+
 class AppStore(unittest.TestCase):
     """The rules of the store, with a pretend library: no app is really installed."""
     class Library:
