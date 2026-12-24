@@ -99,8 +99,8 @@ class Demo:
                 if 'radio' in c: return True, 'enabled\n'
                 if 'CONNECTIVITY' in c: return True, 'full\n' if self.on else 'none\n'
                 if 'NAME,TYPE' in c: return True, ''.join(f'{n}:802-11-wireless\n' for n in self.known)
-                if 'list' in c: return True, ''.join(f"{'*' if n == self.on else ' '}:{n}:{s}:{k}\n" for n, s, k in (('Home', 82, 'WPA2'), ('Garden shed', 54, 'WPA2 WPA3'), ('Caf\\: open', 31, '')))
-                if c[-1] in ('Home', 'Garden shed', 'Caf: open') and ('up' in c or 'connect' in c):
+                if 'list' in c: return True, ''.join(f"{'*' if n == self.on else ' '}:{n}:{s}:{k}\n" for n, s, k in (('Home', 82, 'WPA2'), ('Garden shed', 54, 'WPA2 WPA3'), ('Corner cafe', 31, '')))
+                if c[-1] in ('Home', 'Garden shed', 'Corner cafe') and ('up' in c or 'connect' in c):
                     time.sleep(2)
                     if say and say.strip() == 'wrongpassword': return False, 'Error: Connection activation failed: Secrets were required, but not provided.'
                     self.on = c[-1]
