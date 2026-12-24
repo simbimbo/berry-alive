@@ -42,6 +42,7 @@ PORT = int(os.environ.get('BERRY_PORT', '3141'))
 DU_FILE = os.environ.get('BERRY_DU', '')                  # folder sizes measured by the helper service, if installed
 LOOK_ONLY = os.environ.get('BERRY_LOOK_ONLY', '') not in ('', '0')          # leaves out everything a visitor can start
 TERMINAL = os.environ.get('BERRY_TERMINAL') or '/run/berry-alive-terminal/socket'      # where the terminal listens, if its owner turned it on
+DESKTOP = os.environ.get('BERRY_DESKTOP') or '/run/berry-alive-desktop/socket'       # the helper for hands on the Pi's own screen (desktop.py)
 VERSION = '0.2.0'
 
 HZ, PAGE = os.sysconf('SC_CLK_TCK'), os.sysconf('SC_PAGE_SIZE')
@@ -852,6 +853,20 @@ class Web(BaseHTTPRequestHandler):
         except (ValueError, KeyError): self.send({'error': 'Bad request.'}, code=400)
         except (BrokenPipeError, ConnectionResetError, TimeoutError): pass
 
+    def on_the_pi(self): return ipaddress.ip_address(self.client_address[0].split('%')[0]).is_loopback
+
+    def ask_desktop(self, op, mac=None):
+        """The Pi's own terminal app, and pairing a keyboard or mouse. Only for a visitor on the Pi itself."""
+        if not self.on_the_pi(): return self.send({'error': "This only works on the Pi's own screen."}, code=403)
+        try:
+            with socket.socket(socket.AF_UNIX) as s:
+                s.settimeout(5)
+                s.connect(DESKTOP)
+                s.sendall(json.dumps({'op': op, 'id': mac}).encode() + b'\n')
+                r = json.loads(s.makefile('rb').readline(100_000))
+        except (OSError, ValueError): r = {'error': 'This is not available right now.'}
+        self.send(r, code=409 if 'error' in r else 200)
+
     def ask_terminal(self, op, body=None):
         """Passes one message to the terminal program and its answer back. The code is checked there, not here."""
         body = body or {}
@@ -884,11 +899,16 @@ class Web(BaseHTTPRequestHandler):
         if not allowed(self.client_address[0], host) or self.headers.get('X-Berry-Alive') != '1' or (origin and urlparse(origin).netloc.lower() != host.strip().lower()):
             return self.send({'error': 'Only the Berry Alive page can do this.'}, code=403)
         if self.path.startswith('/api/terminal/') and not LOOK_ONLY:
+            if self.path == '/api/terminal/desktop': return self.ask_desktop('open')
             op, n = self.path[14:], int(self.headers.get('Content-Length') or 0) if (self.headers.get('Content-Length') or '0').isdigit() else -1
             try: body = json.loads(self.rfile.read(n)) if 0 < n <= 65536 else None
             except (ValueError, OSError): body = None
             if not isinstance(body, dict) or op not in ('unlock', 'watch', 'type', 'size', 'lock', 'end'): return self.send({'error': 'Bad request.'}, code=400)
             return self.ask_terminal(op, body)
+        if self.path.startswith('/api/bluetooth/') and not LOOK_ONLY:
+            op, _, mac = self.path[15:].partition('/')
+            if op not in ('look', 'pair', 'connect', 'forget') or not re.fullmatch(r'(?:[0-9A-F]{2}(?::[0-9A-F]{2}){5})?', mac): return self.send({'error': 'Bad request.'}, code=400)
+            return self.ask_desktop(op, mac or None)
         if self.path == '/api/switch' and PINS:
             n = self.headers.get('Content-Length') or ''
             try: body = json.loads(self.rfile.read(int(n))) if n.isdigit() and int(n) < 200 else None
@@ -915,7 +935,8 @@ class Web(BaseHTTPRequestHandler):
             h, now = min(720.0, max(0.1, float(q.get('h', 24)))), time.time()
             return self.send({'cols': METRICS, 'rows': H.rows(now - h * 3600, now, h * 3600 / 1000)})
         if path == '/api/events': return self.send(list(EVENTS)[-250:])
-        if path == '/api/terminal': return self.send({'error': 'This Pi is set to look only.'}) if LOOK_ONLY else self.ask_terminal('hello')
+        if path == '/api/bluetooth' and not LOOK_ONLY: return self.ask_desktop('state')
+        if path == '/api/terminal': return self.send({'error': 'This Pi is set to look only.'}) if LOOK_ONLY else self.send({'desktop': True}) if self.on_the_pi() and os.path.exists(DESKTOP) else self.ask_terminal('hello')
         if path == '/api/checkups': return self.send(CHECK.past if CHECK else [])
         if path == '/api/services': return self.send(SLOW.get('svc') or [])
         if path == '/api/folder': return found(folder(q.get('p', '/')), 'Not measured yet. The first count takes a few minutes.' if not DU else 'Not in the last count.')

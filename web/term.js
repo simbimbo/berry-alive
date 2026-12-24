@@ -84,6 +84,11 @@ async function digit(d) {
   try { const r = await (await ask('unlock', { code, ...measure() })).json(); if (r.error) throw Error(r.error); if (box.hidden) { ask('lock', { key: r.key }); return lock(''); } key = r.key; tools = r.tools; $('#tcode').hidden = true; keys(); ready(); begin(); focus(); moved(); } catch (e) { box.classList.remove('on'); code = ''; dots(e.message); }
 }
 export function closeTerm() { if (box.hidden) return; if (key) ask('lock').catch(() => { }); box.hidden = true; lock(''); }
+/* On the Pi's own screen, the real terminal app can be opened instead. True if it was. */
+export async function openDesktop() {
+  const r = await fetch('api/terminal').then(r => r.json()).catch(() => ({})); if (!r.desktop) return false;
+  return (await ask('desktop')).ok;
+}
 export async function openTerm() {
   if (isOpen()) return; box.hidden = false; $('#tpad').hidden = true; lock('');
   const r = await fetch('api/terminal').then(r => r.json()).catch(() => ({ error: 'Cannot reach the Pi.' })); if (box.hidden) return;

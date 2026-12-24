@@ -42,6 +42,8 @@ sudo ./install.sh --terminal            # on the Pi's own screen
 sudo ./install.sh --terminal network    # also from other devices
 ```
 
+If the Pi's own screen runs a desktop, a small helper can open the Pi's real terminal app there instead, with a keyboard for fingers under it and an X to close it. The same helper lets you pair a Bluetooth keyboard or mouse by touch. Neither works from other devices, and anyone who can touch the screen can use both, without a code. The installer does not set this up yet. To try it, give both programs the same `BERRY_DESKTOP` path and start `python3 server/desktop.py` in your desktop session.
+
 The installer shows a code once. Whoever has that code can do everything your account can, `sudo` included. It locks after ten minutes without typing. Your shell keeps running, and the code brings it back.
 
 ## Install
@@ -74,8 +76,7 @@ To update, run `git pull` and then `sudo ./install.sh` again with the same optio
 - **Tap the berry**, then a bead, to see that program and its processes.
 - **Drag the timeline** at the bottom to rewind the whole picture. It keeps ten-second readings for two days and five-minute readings for a month.
 - **Plug something in.** It appears with its own cable.
-- **Press Tour** for a walk around the board that starts with whatever needs attention.
-- **Give it a screen.** On a display attached to the Pi, run `chromium --kiosk 'http://localhost:3141/?kiosk'`. The tour then starts by itself when nobody is touching it.
+- **Give it a screen.** On a display attached to the Pi, run `chromium --kiosk 'http://localhost:3141/?kiosk'`.
 
 ## What each model can show
 
@@ -120,12 +121,13 @@ Demo mode shows made-up readings, so you can work on the page without a Pi. The 
 | `server/checkup.py` | The check-up and its verdicts |
 | `server/workout.py` | The hard work one core does during a check-up |
 | `server/pins.py` | Live pins, and the `berry-pin` command |
+| `server/desktop.py`, `server/bluetooth.py` | For hands on the Pi's own screen: the real terminal app, and pairing a keyboard or mouse |
 | `server/terminal.py` | The terminal: the code and the shell |
 | `server/demo.py` | Made-up readings |
 | `web/scene.js` | The picture. Board layouts are at the top, in millimetres |
 | `web/term.js`, `web/vt.js` | The terminal window, and the screen inside it |
 | `web/pages.js` | The details panel, one function per page |
-| `web/main.js` | Moving around, the timeline, the tour |
+| `web/main.js` | Moving around, the timeline |
 
 Good first contributions: try it on another model, correct a board layout, or give a kind of USB device its own drawing. Please keep the one rule: nothing moves without a reading behind it.
 

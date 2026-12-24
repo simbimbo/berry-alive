@@ -15,8 +15,10 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'server'))
 import berry_alive as ba  # noqa: E402
+import bluetooth  # noqa: E402
 import checkup  # noqa: E402
 import demo  # noqa: E402
+import desktop  # noqa: E402
 import pins  # noqa: E402
 import terminal  # noqa: E402
 
@@ -244,6 +246,51 @@ class LivePins(unittest.TestCase):
         self.assertEqual([(p['n'], p['name'], p['press'], p['network']) for p in pins.load(self.path)], [(4, 'Fish tank', True, False), (17, 'Lamp', False, True), (22, 'Bell', True, True)])
 
 
+class PairingByTouch(unittest.TestCase):
+    KEYS, MOUSE = 'AA:BB:CC:00:11:22', 'AA:BB:CC:33:44:55'
+
+    def setUp(self):
+        self.b, self.said = bluetooth.Bluetooth(), []
+        self.b.start, self.b.say = lambda: True, self.said.append
+        self.b.hear(f'\x1b[0;94m[bluetoothctl]> \x1b[0m\r\n[\x1b[0;92mNEW\x1b[0m] Device {self.KEYS} Travel Keys\n[NEW] Device {self.MOUSE} Mouse 3\n[NEW] Device 11:22:33:44:55:66 Phone\n[NEW] Device 11:22:33:44:55:77 11-22-33-44-55-77\n'
+                    f'Device {self.KEYS} (public)\n\tName: Travel Keys\n\tIcon: input-keyboard\n\tPaired: no\n\tConnected: no\nDevice {self.MOUSE} (random)\n\tIcon: input-mouse\nDevice 11:22:33:44:55:66 (public)\n\tIcon: phone\n')
+
+    def test_only_keyboards_and_the_like_are_listed(self):
+        self.assertEqual({d['name']: d['kind'] for d in self.b.state()['devices']}, {'Travel Keys': 'Keyboard', 'Mouse 3': 'Mouse'})
+
+    def test_a_keyboard_shows_its_code(self):
+        self.b.do('pair', self.KEYS)
+        self.assertEqual(self.said[-1], 'pair ' + self.KEYS)
+        self.b.hear('[agent] Passkey: 012345\n')
+        self.assertEqual(self.b.state()['pairing']['code'], '012345')
+        self.b.hear(f'[CHG] Device {self.KEYS} Paired: yes\nPairing successful\n')
+        self.assertIn('trust ' + self.KEYS, self.said)
+        self.b.hear(f'[CHG] Device {self.KEYS} Connected: yes\n')
+        p = self.b.state()['pairing']
+        self.assertEqual((p['done'], p['ok'], p['code']), (True, True, None))
+
+    def test_an_older_keyboard_gets_a_code_to_type(self):
+        self.b.do('pair', self.KEYS)
+        self.b.hear('[agent] Enter PIN code: ')
+        self.assertEqual(self.said[-1], self.b.state()['pairing']['code'])
+        self.assertRegex(self.said[-1], r'^\d{6}$')
+
+    def test_nobody_gets_in_uninvited(self):
+        for q in ('[agent] Accept pairing (yes/no): ', '[agent] Confirm passkey 123456 (yes/no): ', '[agent] Authorize service 0000 (yes/no): '):
+            self.b.hear(q)
+            self.assertEqual(self.said[-1], 'no')
+
+    def test_failure_is_explained(self):
+        self.b.do('pair', self.MOUSE)
+        self.b.hear('Failed to pair: org.bluez.Error.ConnectionAttemptFailed\n')
+        p = self.b.state()['pairing']
+        self.assertEqual((p['done'], p['ok']), (True, False))
+        self.assertIn('pairing mode', p['say'])
+
+    def test_unknown_devices_are_refused(self):
+        for mac in (None, 5, '', '00:00:00:00:00:00', 'x\nremove all'): self.assertIn('error', self.b.do('pair', mac))
+
+
 class Checkups(unittest.TestCase):
     WORK = {'start': 48, 'peak': 66, 'secs': 40, 'flags': 0, 'vmin': None, 'hot': False}
 
@@ -366,6 +413,22 @@ class Terminals(unittest.TestCase):
             finally:
                 for s in (unix, web): s.shutdown(); s.server_close()
                 ba.TERMINAL = was
+
+    def test_the_terminal_app_only_opens_for_the_pi_itself(self):
+        class Visitor(ba.Web):
+            def __init__(self, ip): self.client_address, self.sent = (ip, 1), None
+            def send(self, body, ct='', code=200, cache=''): self.sent = code
+        with tempfile.TemporaryDirectory() as d:
+            opened, was = [], ba.DESKTOP
+            ba.DESKTOP = os.path.join(d, 's')
+            try:
+                desktop.serve(lambda: opened.append(1), ba.DESKTOP)
+                for ip, code in (('192.168.1.20', 403), ('::ffff:192.168.1.20', 403), ('127.0.0.1', 200), ('::1', 200)):
+                    v = Visitor(ip)
+                    v.ask_desktop('open')
+                    self.assertEqual(v.sent, code, ip)
+                self.assertEqual(len(opened), 2)
+            finally: ba.DESKTOP = was
 
     @unittest.skipUnless(shutil.which('node'), 'needs Node')
     def test_the_screen(self):
