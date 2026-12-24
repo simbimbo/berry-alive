@@ -9,6 +9,10 @@ set -euo pipefail
 OS=https://downloads.raspberrypi.com/raspios_arm64/images/raspios_arm64-2026-12-24/2026-12-24-raspios-trixie-arm64.img.xz
 SHA=fd98e948713b5484e6a2d42bdffd994af2ddffabff0c0af6178d0792328f9278       # of the unpacked image, from Raspberry Pi's own list
 OWNER=berry NAME=berry-alive MORE=1700M
+# Part of Raspberry Pi OS, but not ours to hand out: Google's video lock, RealVNC, the photographs behind the desktop, and Raspberry Pi Connect, which names no licence.
+# Whoever wants one can add it on the Pi with apt.
+CLOSED="libwidevinecdm0 realvnc-vnc-server rpd-wallpaper rpd-wallpaper-trixie rpi-connect-lite"
+OPEN="pi-package pi-package-data pi-package-session sense-hat"      # these forgot their licence file, but their source is public
 fail() { echo "$1" >&2; exit 1; }
 # Past the memory and straight to the disk. A Pi whose own memory card has gigabytes waiting to be written stops answering, and its watchdog restarts it.
 write() { dd of="$1" bs=4M iflag=fullblock oflag=direct conv=sparse status=none; }
@@ -53,6 +57,12 @@ inside apt-get -qq update
 inside apt-get -y -qq install chromium openssh-client > /dev/null
 echo "== Two apps, so that the first tap opens something"
 inside apt-get -y -qq --no-install-recommends install tuxpaint frozen-bubble > /dev/null
+echo "== Taking out what may not be handed out"
+have=$(inside dpkg-query -W -f '${Package}\n')
+for p in $CLOSED rpi-connect; do ! grep -qx "$p" <<< "$have" || inside apt-get -y -qq purge "$p" > /dev/null; done
+rm -rf "$R"/opt/WidevineCdm "$R"/etc/vnc "$R"/etc/pam.d/vncserver* "$R"/etc/X11/vncserver-virtual* "$R"/usr/lib/systemd/system/vncserver-* "$R"/etc/systemd/system/*.wants/vncserver-*
+# Their logo is for their own products. Without this word the Pi starts with a dark screen instead, the same as the setting in raspi-config.
+sed -i 's/ splash\b//' "$R/boot/firmware/cmdline.txt"
 inside apt-get clean
 rm -f "$R/usr/sbin/policy-rc.d" "$R/etc/resolv.conf"; mv "$TO/resolv.card" "$R/etc/resolv.conf"
 
@@ -91,11 +101,20 @@ grep -q "^autologin-user=$OWNER" "$R/etc/lightdm/lightdm.conf" || no "the deskto
 [ -x "$R/usr/bin/chromium" ] || no "there is no browser"
 for f in tuxpaint frozen-bubble; do [ -e "$R/usr/share/applications/$f.desktop" ] || no "$f is not there"; done
 [ -x "$R/usr/local/bin/berry-alive-kiosk" ] && [ -e "$R/etc/xdg/autostart/berry-alive.desktop" ] || no "Berry Alive does not open by itself"
+for p in $CLOSED rpi-connect; do [ -z "$(inside dpkg-query -W -f '${Status}' $p 2> /dev/null | grep -v not-installed || true)" ] || no "$p is still there"; done
+left=$(find "$R/opt" "$R/usr/share/applications" "$R/usr/lib" "$R/usr/bin" "$R/usr/share/rpd-wallpaper" "$R/etc" \( -iname '*widevine*' -o -iname '*realvnc*' -o -iname 'vncserver*' -o -path '*rpd-wallpaper/*.jpg' \) 2> /dev/null | head -5 || true)
+[ -z "$left" ] || no "left behind: $left"
+for p in $(inside dpkg-query -W -f '${Package}\n' | sort -u); do
+  c=$R/usr/share/doc/$p/copyright
+  if [ ! -e "$c" ] && [ ! -L "$c" ]; then case " $OPEN " in *" $p "*) ;; *) no "$p has no licence file" ;; esac
+  elif [ -e "$c" ] && grep -qE '^License: *[Pp]roprietary *$|^ *(REALVNC )?END USER LICENSE AGREEMENT' "$c"; then no "$p may not be handed out"; fi
+done
+! grep -qw splash "$R/boot/firmware/cmdline.txt" || no "it starts with the Raspberry Pi logo"
 grep -qw resize "$R/boot/firmware/cmdline.txt" || no "it would not grow to fill the card"
 [ -z "$bad" ] || fail "This card is not safe to give away."
 echo "  Good."
 rm -rf "$R"/var/log/apt/* "$R"/var/lib/apt/lists/lock "$R"/root/.bash_history
-fstrim "$R" || true
+fstrim -v "$R"                                            # so nothing that was taken out is left in the empty space
 undo; trap - EXIT
 e2=$(losetup --find --show --partscan "$IMG"); udevadm settle; e2fsck -fn "${e2}p2" | tail -1; losetup -d "$e2"
 
