@@ -10,6 +10,7 @@
   <button id="say" type="button" aria-live="polite"><i></i><span>Connecting to the Pi</span></button>
   <span id="demo" hidden>Demo</span>
   <button id="check" type="button" hidden>Check-up</button>
+  <button id="shell" type="button" hidden aria-label="Terminal"><b>&gt;_</b><span>Terminal</span></button>
   <button id="tour" type="button">Tour</button>
   <time id="clock"></time>
 </header>
@@ -25,6 +26,15 @@
   <div id="tl"><canvas id="tlc" tabindex="0" role="slider" aria-label="Time. Drag to rewind the picture." aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"></canvas><output id="tlo" hidden></output></div>
   <div id="ranges" role="group" aria-label="Period"><button data-h="1" type="button">1 h</button><button data-h="24" type="button">24 h</button><button data-h="168" type="button">7 d</button></div>
 </footer>
+<section id="term" hidden aria-label="Terminal">
+  <div id="thead"><h1>Terminal</h1><button id="tlock" type="button">Lock</button><button id="tclose" type="button" aria-label="Close and lock"><svg viewBox="0 0 20 20"><path d="M5 5l10 10M15 5 5 15"/></svg></button></div>
+  <div id="tcode"><p id="twhy" aria-live="polite"></p><div id="tdots"></div><div id="tpad"></div><div id="toff" hidden></div></div>
+  <div id="tready" role="group" aria-label="Ready-made commands"></div>
+  <div id="tout"><div id="told"></div><div id="trows"></div></div>
+  <p id="tmsg" role="status" hidden></p>
+  <textarea id="tin" aria-label="Type here" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" rows="1"></textarea>
+  <div id="tkeys" role="group" aria-label="Special keys"></div><div id="tboard" role="group" aria-label="Keyboard" hidden></div>
+</section>
 <div id="toasts" aria-live="polite"></div>
 <div id="tip" hidden></div>
 <script type="module" src="main.js"></script>

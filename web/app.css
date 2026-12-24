@@ -87,5 +87,26 @@ button.row:hover{background:var(--mask2)}
 @keyframes spin{to{transform:rotate(360deg)}}
 .found{list-style:none;padding:0;display:grid;gap:10px}.found li{background:var(--mask2);border-left:5px solid var(--c);border-radius:0 5px 5px 0;padding:11px 13px}.found b{display:block;font:700 20px/1.15 Saira}.found p{font-size:14px;color:var(--mute);margin-top:4px}.found .fix{color:var(--silk)}
 @media(max-width:600px){#clock{display:none}}
+/* the terminal */
+#shell{display:flex;gap:7px;align-items:center;padding:7px 12px;min-height:36px;border-radius:4px;background:var(--btn);white-space:nowrap}#shell b{font:700 14px/1 "DejaVu Sans Mono",Menlo,monospace;color:var(--ok)}
+#term{position:fixed;top:var(--topH);right:0;bottom:0;width:min(100vw,max(56vw,760px));background:var(--mat);border-left:3px solid var(--gold);z-index:7;display:flex;flex-direction:column;animation:in .32s cubic-bezier(.2,.8,.2,1)}
+#thead{display:flex;align-items:center;gap:4px;padding:2px 6px 2px 14px;background:var(--mask);flex:none}#thead h1{font:700 22px/1.1 Saira;flex:1}#thead button{min-width:44px;height:42px;padding:0 12px;display:grid;place-items:center;border-radius:4px}#thead button:hover{background:var(--mask2)}
+#term:not(.on) :is(#tready,#tkeys,#tout,#tlock,#tboard){visibility:hidden}
+#tcode{position:absolute;inset:46px 0 0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:14px;text-align:center;z-index:1;overflow-y:auto}#twhy{max-width:42ch;min-height:1.4em}
+#tdots{display:flex;gap:9px;align-items:center}#tdots i{width:15px;height:15px;border-radius:50%;border:2px solid var(--mute)}#tdots i.on{background:var(--berry);border-color:var(--berry)}#tdots s{width:9px}
+#tpad{display:grid;grid-template-columns:repeat(3,84px);gap:8px}#tpad button{height:min(60px,11vh);border-radius:6px;background:var(--btn);font:700 26px/1 Saira}#tpad button:active,#tboard button:active,#tkeys button:active,#tready button:active{background:var(--mask3)}
+#toff{max-width:46ch;color:var(--mute)}#toff code{display:block;margin:12px 0;padding:11px;background:#000;border-radius:4px;color:var(--ok);user-select:text;-webkit-user-select:text}
+#term code{font-family:"DejaVu Sans Mono",Menlo,Consolas,monospace}
+#tready{display:flex;gap:6px;overflow-x:auto;padding:8px 10px;scrollbar-width:none;flex:none;touch-action:pan-x}#tready button{flex:none;text-align:left;padding:6px 11px;min-height:44px;border-radius:5px;background:var(--btn)}#tready b{display:block;font:700 16px/1.15 Saira;white-space:nowrap}#tready code{font-size:11px;color:var(--mute);white-space:nowrap}
+#tout{flex:1;min-height:0;overflow-y:auto;padding:6px 10px;font:14px/18px "DejaVu Sans Mono",Menlo,Consolas,monospace;scrollbar-width:thin;scrollbar-color:var(--mask3) transparent;user-select:text;-webkit-user-select:text;cursor:text;touch-action:pan-y}#tout div>div{height:18px;white-space:pre;overflow:hidden}
+#tout span{display:inline-block;height:100%;vertical-align:top}
+#tout .cur{background:var(--berry)!important;color:#241102!important}
+#tin{position:absolute;left:0;bottom:0;width:1px;height:1px;opacity:0;border:0;padding:0;font-size:16px;resize:none}
+#tmsg{padding:7px 14px;background:var(--gold);color:#241102;font-size:14px;flex:none}
+#tkeys{display:flex;gap:5px;padding:7px 8px;background:var(--bar);flex:none;overflow-x:auto;scrollbar-width:none}#tkeys button{flex:1 0 auto;min-width:42px;min-height:42px;padding:0 9px;border-radius:5px;background:var(--btn);font-size:14px;white-space:nowrap}#tkeys button[aria-pressed=true]{background:var(--gold);color:#241102}#tkeys .stop{color:var(--bad)}
+#tboard{display:grid;gap:4px;padding:0 6px 7px;background:var(--bar);flex:none}#tboard div{display:flex;gap:4px;justify-content:center}#tboard button{flex:1 1 0;max-width:110px;height:min(46px,8.4vh);border-radius:5px;background:var(--btn);font:500 21px/1 Saira}#tboard .w{flex:1.6 1 0;max-width:170px;background:var(--mask2);font-size:17px}#tboard .sp{flex:5 1 0;max-width:none;font-size:16px;color:var(--mute)}#tboard .go,#tboard .lit{background:var(--berry);color:#2a0716;font-weight:700}
+@media(max-width:1000px){#term{width:100vw;border-left:0}}
+@media(max-width:600px){#shell span{display:none}#top{gap:9px;padding:0 10px}#tour,#check{padding:7px 10px}#tout{font-size:12px;line-height:16px}#tout div>div{height:16px}#say{min-width:16px}}
+@media(max-height:560px){#term.on.kb #thead{display:none}#tboard button{height:7.6vh}#tready b{display:inline;margin-right:7px}#tready button{min-height:36px}#tout{font-size:13px;line-height:16px}#tout div>div{height:16px}#tcode{gap:9px}#tkeys button{min-height:36px}#tkeys{padding:4px 6px}#tready{padding:4px 8px}}
 /* no contact: the last picture stays, clearly greyed */
 body.stale canvas,body.stale #ibody{filter:grayscale(1) brightness(.6);transition:filter .6s}

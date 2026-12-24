@@ -2,8 +2,8 @@
 # Installs Berry Alive as a background service. Run it again to update or to change an option.
 set -eu
 
-PORT=3141 FOLDERS= ALLOW= LOOK= ACTION=install
-APP=/opt/berry-alive UNITS=/etc/systemd/system
+PORT=3141 FOLDERS= ALLOW= LOOK= TERMINAL= NEWCODE= ACTION=install
+APP=/opt/berry-alive UNITS=/etc/systemd/system CODE=/etc/berry-alive-terminal
 
 usage() {
   cat <<TEXT
@@ -13,7 +13,12 @@ Usage: sudo ./install.sh [options]
   --folders      also measure private folders, so you can see what fills the disk.
                  Their names become visible to everyone on your network.
   --allow NET    also answer this network, for example a VPN: --allow 100.64.0.0/10
-  --look-only    leave out the check-up, so visitors can start nothing
+  --terminal     turn on the terminal, on the Pi's own screen. It asks for a code, shown once.
+                 Whoever has the code can do everything your account can, sudo included.
+  --terminal network   the same, and also for other devices on your network.
+                 The page is not encrypted, so only use this on a network you trust.
+  --new-code     with --terminal: replace the code
+  --look-only    leave out the check-up and the terminal, so visitors can start nothing
   --uninstall    remove Berry Alive (keeps its recordings and tells you where they are)
 TEXT
 }
@@ -25,6 +30,8 @@ while [ $# -gt 0 ]; do
     --allow) [ $# -gt 1 ] || fail "--allow needs a network, such as 100.64.0.0/10."; ALLOW=$2; shift ;;
     --folders) FOLDERS=1 ;;
     --look-only) LOOK=1 ;;
+    --terminal) TERMINAL=screen; if [ "${2:-}" = network ]; then TERMINAL=network; shift; fi ;;
+    --new-code) NEWCODE=1 ;;
     --uninstall) ACTION=uninstall ;;
     -h|--help) usage; exit 0 ;;
     *) usage >&2; exit 2 ;;
@@ -36,9 +43,9 @@ done
 command -v systemctl >/dev/null || fail "This installer needs systemd. You can still run: python3 server/berry_alive.py"
 
 if [ $ACTION = uninstall ]; then
-  systemctl disable --now berry-alive.service berry-alive-folders.timer 2>/dev/null || true
-  rm -f $UNITS/berry-alive.service $UNITS/berry-alive-folders.service $UNITS/berry-alive-folders.timer /etc/default/berry-alive
-  rm -rf $APP /run/berry-alive-folders
+  systemctl disable --now berry-alive.service berry-alive-terminal.service berry-alive-folders.timer 2>/dev/null || true
+  rm -f $UNITS/berry-alive.service $UNITS/berry-alive-terminal.service $UNITS/berry-alive-folders.service $UNITS/berry-alive-folders.timer /etc/default/berry-alive
+  rm -rf $APP /run/berry-alive-folders $CODE
   systemctl daemon-reload
   echo "Berry Alive is removed."
   [ ! -d /var/lib/private/berry-alive ] || echo "Its recordings are still in /var/lib/private/berry-alive. Delete that folder if you don't want them."
@@ -49,6 +56,12 @@ case $PORT in ''|*[!0-9]*) fail "The port must be a number." ;; esac
 [ "$PORT" -ge 1024 ] && [ "$PORT" -le 65535 ] || fail "Choose a port from 1024 to 65535."
 python3 -c 'import sys; sys.exit(sys.version_info < (3, 9))' 2>/dev/null || fail "Berry Alive needs Python 3.9 or newer."
 [ -z "$ALLOW" ] || python3 -c 'import ipaddress, sys; ipaddress.ip_network(sys.argv[1])' "$ALLOW" 2>/dev/null || fail "$ALLOW is not a network. Example: 100.64.0.0/10"
+
+OWNER=${SUDO_USER:-}
+if [ -n "$TERMINAL" ]; then
+  [ -z "$LOOK" ] || fail "Choose either --terminal or --look-only."
+  [ -n "$OWNER" ] && [ "$OWNER" != root ] || fail "For the terminal, run this with sudo from your own account. The terminal opens as that account."
+fi
 
 cd "$(dirname "$0")"
 [ -f server/berry_alive.py ] || fail "Run this from the Berry Alive folder."
@@ -96,3 +109,27 @@ until python3 -c 'import sys, urllib.request; urllib.request.urlopen("http://127
   sleep 1
 done
 echo "It's alive! Open http://$(hostname).local:$PORT"
+
+if [ -n "$TERMINAL" ]; then
+  if [ -n "$NEWCODE" ] || [ ! -s $CODE ]; then
+    (umask 077; : > $CODE)
+    SHOWN=$(python3 -B $APP/server/terminal.py --new-code $CODE)
+    echo "Your terminal code is $SHOWN. Write it down: it is not shown again."
+  else
+    echo "The terminal keeps its code. For another one, add --new-code."
+  fi
+  chown "$OWNER" $CODE
+  chmod 400 $CODE
+  ARG=; [ $TERMINAL = screen ] || ARG=--network
+  sed -e "s|@OWNER@|$OWNER|" -e "s|@ARG@|$ARG|" install/berry-alive-terminal.service > $UNITS/berry-alive-terminal.service
+  systemctl daemon-reload
+  systemctl enable --quiet berry-alive-terminal.service
+  # Last on purpose: if you run this inside that terminal, it ends here.
+  systemctl restart berry-alive-terminal.service
+elif [ -e $UNITS/berry-alive-terminal.service ]; then
+  echo "The terminal is now off."
+  systemctl disable --quiet berry-alive-terminal.service 2>/dev/null || true
+  rm -f $UNITS/berry-alive-terminal.service $CODE
+  systemctl daemon-reload
+  systemctl stop berry-alive-terminal.service 2>/dev/null || true
+fi

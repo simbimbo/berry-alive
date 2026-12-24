@@ -1,0 +1,15 @@
+# Optional (install.sh --terminal). A real shell for the Pi's owner, behind a code.
+# It is not locked down like the others, because a shell that can do nothing would be no use.
+[Unit]
+Description=Berry Alive terminal
+Documentation=file:/opt/berry-alive/README.md
+
+[Service]
+User=@OWNER@
+ExecStart=/usr/bin/python3 -B /opt/berry-alive/server/terminal.py --code-file /etc/berry-alive-terminal @ARG@
+RuntimeDirectory=berry-alive-terminal
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

@@ -2,6 +2,7 @@
 import http.client
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -14,6 +15,7 @@ sys.path.insert(0, os.path.join(ROOT, 'server'))
 import berry_alive as ba  # noqa: E402
 import checkup  # noqa: E402
 import demo  # noqa: E402
+import terminal  # noqa: E402
 
 
 class Parsing(unittest.TestCase):
@@ -189,6 +191,93 @@ class Checkups(unittest.TestCase):
             again = ba.History(os.path.join(d, 'h.db'))
             self.assertEqual([r['t'] for r in again.checkups()], [5, 9])
             again.db.close()
+
+
+class Terminals(unittest.TestCase):
+    CODE = '12345678'
+
+    def make(self, network=True, command=('/bin/sh',)): return terminal.Terminal('0a0b:' + terminal.fingerprint(self.CODE, b'\x0a\x0b'), network, list(command))
+
+    def ask(self, t, op, where='network', **q):
+        out = []
+        t.answer({'op': op, 'where': where, **q}, out.append)
+        return json.loads(out[0])
+
+    def test_nothing_works_without_the_code(self):
+        t = self.make()
+        for op in ('type', 'size', 'watch', 'lock', 'end'):
+            for key in (None, '', 'x', 5, 'é'): self.assertTrue(self.ask(t, op, key=key, data='x', cols=80, rows=24).get('locked'), (op, key))
+        for code in ('', '12345679', None, 12345679, self.CODE + '0'): self.assertTrue(self.make().unlock({'code': code}, 'network').get('wrong'))
+        self.assertIsNone(t.shell)
+
+    def test_guessing_is_stopped_but_not_for_the_pi_itself(self):
+        t = self.make()
+        for _ in range(terminal.TRIES): self.assertTrue(self.ask(t, 'unlock', code='0').get('wrong'))
+        self.assertIn('Too many', self.ask(t, 'unlock', code=self.CODE)['error'])
+        r = self.ask(t, 'unlock', 'screen', code=self.CODE)
+        self.assertIn('key', r)
+        self.ask(t, 'end', key=r['key'])
+
+    def test_screen_only_means_screen_only(self):
+        t = self.make(network=False)
+        self.assertFalse(self.ask(t, 'hello')['here'])
+        self.assertNotIn('key', self.ask(t, 'unlock', code=self.CODE))
+        self.assertTrue(self.ask(t, 'hello', 'screen')['here'])
+
+    def test_a_shell_from_start_to_end(self):
+        t = self.make()
+        key = self.ask(t, 'unlock', code=self.CODE)['key']
+        seen = lambda text: any(text in t.shell.kept or time.sleep(.05) for _ in range(100))
+        self.ask(t, 'type', key=key, data='echo $((40+2))x\r')
+        self.assertTrue(seen(b'42x'))
+        self.ask(t, 'size', key=key, cols=91, rows=33)
+        self.ask(t, 'type', key=key, data='stty size\r')
+        self.assertTrue(seen(b'33 91'))
+        again = self.ask(t, 'unlock', code=self.CODE)['key']                                   # opened somewhere else: same shell, and the first page is locked out
+        self.assertTrue(self.ask(t, 'type', key=key, data='x')['locked'])
+        self.assertIn(b'42x', t.shell.kept)
+        t.used -= terminal.IDLE_S + 1
+        self.assertTrue(self.ask(t, 'type', key=again, data='x')['locked'])                    # locks when left alone
+        self.assertFalse(t.shell.ended)
+        key = self.ask(t, 'unlock', code=self.CODE)['key']
+        self.ask(t, 'end', key=key)
+        for _ in range(60):
+            if t.shell.ended: break
+            time.sleep(.05)
+        self.assertTrue(t.shell.ended)
+
+    def test_through_the_web_server(self):
+        with tempfile.TemporaryDirectory() as d:
+            t, was = self.make(), ba.TERMINAL
+            ba.TERMINAL, ba.H = os.path.join(d, 's'), ba.History(':memory:')
+            unix, web = terminal.serve(t, ba.TERMINAL), ba.Server(('127.0.0.1', 0), ba.Web)
+            for s in (unix, web): threading.Thread(target=s.serve_forever, daemon=True).start()
+
+            def post(op, body, **headers):
+                c = http.client.HTTPConnection('127.0.0.1', web.server_port, timeout=5)
+                c.request('POST', '/api/terminal/' + op, json.dumps(body), {'Host': 'localhost', **headers})
+                r = c.getresponse()
+                body = json.loads(r.read())
+                r.close()
+                c.close()
+                return r.status, body
+            try:
+                ours = {'X-Berry-Alive': '1'}
+                self.assertEqual(post('unlock', {'code': self.CODE})[0], 403)
+                self.assertEqual(post('unlock', {'code': self.CODE}, **ours, Origin='http://evil.example')[0], 403)
+                self.assertEqual(post('hello', {}, **ours)[0], 400)
+                self.assertEqual(post('unlock', [], **ours)[0], 400)
+                t.network = False
+                self.assertIn('key', post('unlock', {'code': self.CODE, 'where': 'network'}, **ours)[1])  # the server decides where a visitor is, not the visitor
+                t.shell.close()
+            finally:
+                for s in (unix, web): s.shutdown(); s.server_close()
+                ba.TERMINAL = was
+
+    @unittest.skipUnless(shutil.which('node'), 'needs Node')
+    def test_the_screen(self):
+        r = subprocess.run(['node', os.path.join(ROOT, 'tests', 'vt_test.mjs')], capture_output=True, text=True, timeout=30)
+        self.assertEqual(r.returncode, 0, r.stderr)
 
 
 if __name__ == '__main__':

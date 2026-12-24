@@ -6,8 +6,9 @@ A live, animated picture of the one Raspberry Pi it runs on. `README.md` says wh
 - Nothing on the page moves without a real reading behind it. A missing sensor is left out, never made up.
 - Only this Pi. No views of other machines.
 - Standard library Python on the server and plain JavaScript on the page. No dependencies, no build step, no outside downloads.
-- Looking is always safe: GET requests change nothing. The few things a visitor can start are POST requests that only the page itself can send (`do_POST`), change no settings, stop by themselves, and are left out with `--look-only`.
-- Anything that could change the Pi or what is wired to it needs the owner to switch it on at the Pi first. Being on the same network is not enough.
+- Looking is always safe: GET requests change nothing. The few things a visitor can start are POST requests that only the page itself can send (`do_POST`), change no settings (the terminal aside), stop by themselves, and are left out with `--look-only`.
+- Anything that could change the Pi or what is wired to it needs the owner to switch it on at the Pi first. Being on the same network is not enough. The terminal works this way: off by default, turned on with `install.sh --terminal`, behind a code.
+- What is typed or shown in the terminal never goes into the shared live state, the recordings or the logs.
 - Never send command arguments, file contents or account names to the page.
 - This repository is meant to be public. Put nothing personal in it: no names, addresses, host names or email.
 

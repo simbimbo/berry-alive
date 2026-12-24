@@ -2,6 +2,7 @@
 import { $, C, LAYERS, calm, kiosk, clamp, clock, day, get, morph } from './lib.js';
 import * as Sc from './scene.js';
 import { D, col, paint, wire } from './chart.js';
+import { openTerm, closeTerm, isOpen, isUnlocked, onMove } from './term.js';
 import { page, exists, onData, toggleSrc, drop, checkup } from './pages.js';
 
 const { V, N } = Sc, stack = [];
@@ -23,14 +24,14 @@ const fit = () => { V.bot = $('#layers').offsetHeight ? 96 : 46; };             
 function show(how) {
   const id = stack.at(-1), open = !!id, n = id && nodeOf(id);
   document.body.classList.toggle('open', open); $('#insp').hidden = !open; fit();
-  const box = $('#insp').getBoundingClientRect(), narrow = innerWidth <= 600;
-  V.right = open && !narrow ? box.width : 0; V.low = open && narrow ? box.height : 0;
+  const box = $(isOpen() ? '#term' : '#insp').getBoundingClientRect(), narrow = innerWidth <= 600;
+  V.right = isOpen() ? innerWidth > 1000 ? box.width : 0 : open && !narrow ? box.width : 0; V.low = open && narrow ? box.height : 0;
   V.sel = n && !['pi', 'berry'].includes(n) ? n : null; V.bead = id?.startsWith('app:') ? id.slice(4) : null;
   if (!open || !n) Sc.fly(Sc.homeCam());
   else { const r = (V.bead && Sc.beadRect(V.bead)) || N[n].r; Sc.fly(Sc.frame(r, V.bead ? 1.5 : ['pi', 'berry'].includes(n) ? 1.06 : r[2] > 180 ? 1.55 : 2.6)); }
   render(); if (how !== 'tour' && open) $('#ibody').scrollTop = 0;
 }
-export function go(id, how) { if (N[id]?.page) id = N[id].page; if (!exists(id)) return; if (stack.at(-1) !== id) { if (how === 'root') stack.length = 0; stack.push(id); } drop(); show(how); }
+export function go(id, how) { closeTerm(); if (N[id]?.page) id = N[id].page; if (!exists(id)) return; if (stack.at(-1) !== id) { if (how === 'root') stack.length = 0; stack.push(id); } drop(); show(how); }
 const back = () => { stack.pop(); show(); }, close = () => { stack.length = 0; show(); };
 
 /* ---------- time travel: rebuild the picture from one recorded row ---------- */
@@ -65,15 +66,17 @@ onData(() => { if (!queued) { queued = 1; requestAnimationFrame(() => { queued =
 $('#ibody').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; stopTour(); const d = b.dataset; if (d.go) go(d.go); else if (d.check) { if (d.check === 'start') seek(null); checkup(d.check); } else if (d.src) { toggleSrc(d.src); render(); } else if (d.span) { D.span = d.span; render(); } else if (d.pin) { V.pin = +d.pin; render(); } });
 $('#back').onclick = () => { stopTour(); back(); };
 $('#close').onclick = () => { stopTour(); close(); };
-$('#home').onclick = () => { stopTour(); V.layer = null; layerBar(); if (stack.length) close(); else Sc.fly(Sc.homeCam()); };
+$('#home').onclick = () => { stopTour(); closeTerm(); V.layer = null; layerBar(); if (stack.length) close(); else Sc.fly(Sc.homeCam()); };
 $('#check').onclick = () => { stopTour(); stopPlay(); seek(null); go('checkup', 'root'); };
+const shell = () => { if (isOpen()) closeTerm(); else { stopTour(); stopPlay(); stack.length = 0; openTerm(); } show(); };
+$('#shell').onclick = shell; onMove(() => { if (V.live) show(); });
 $('#say').onclick = () => { stopTour(); go('insights', 'root'); };
 
 /* ---------- top line ---------- */
 function header() {
   const s = V.S, b = $('#say'), say = (k, t) => { b.dataset.s = k; b.lastElementChild.textContent = t; };
   $('#clock').textContent = s ? clock(cursor ?? Date.now() / 1000, cursor == null && innerWidth > 600) : ''; $('#demo').hidden = !V.live?.demo;
-  const ck = V.live?.check; $('#check').hidden = !ck; $('#check').classList.toggle('on', !!ck?.on); $('#check').textContent = ck?.on ? 'Checking' : 'Check-up';
+  $('#shell').hidden = !V.live?.terminal; const ck = V.live?.check; $('#check').hidden = !ck; $('#check').classList.toggle('on', !!ck?.on); $('#check').textContent = ck?.on ? 'Checking' : 'Check-up';
   if (cursor == null) $('#live').textContent = online ? 'Live' : 'Not live';
   if (!online) return say('off', V.live ? 'Lost contact with the Pi. Trying again.' : 'Connecting to the Pi');
   if (!s) return;
@@ -133,7 +136,7 @@ st.onpointercancel = e => pt.delete(e.pointerId);
 /* On a small screen the beads are too small to aim at, so the first tap opens the whole berry. */
 function tap(x, y) { const id = Sc.hit(x, y); if (!id) return stack.length && close(); const n = id === 'berry' && V.S && !V.S.past && V.cam.k > .7 ? Sc.hitBead(x, y) : null; if (n) go('app:' + n, stack[0] === 'berry' ? undefined : 'root'); else go(id, 'root'); }
 st.addEventListener('wheel', e => { e.preventDefault(); stopTour(); zoom(e.clientX, e.clientY, Math.exp(-e.deltaY * (e.ctrlKey ? .012 : .0016))); }, { passive: false });
-addEventListener('keydown', e => { if (e.key === 'Escape') { stopTour(); stack.length ? back() : Sc.fly(Sc.homeCam()); } else if (e.key === 'p' && !e.metaKey && !e.ctrlKey) go('pi', 'root'); });
+addEventListener('keydown', e => { if (isOpen()) return; if (e.key === 'Escape') { stopTour(); stack.length ? back() : Sc.fly(Sc.homeCam()); } else if (e.key === 'p' && !e.metaKey && !e.ctrlKey) go('pi', 'root'); });
 addEventListener('resize', () => { Sc.resize(); if (V.live) Sc.build(V.live); show(); drawLine(); });
 
 /* ---------- things that just happened ---------- */
@@ -149,7 +152,7 @@ function happened(list) {
 let tour = null, idle = null, ti = 0;
 const stops = () => { const s = V.live, w = (s.ins || []).filter(i => i.sev !== 'info').map(i => i.tgt); if (s.jobs?.length) w.unshift(s.jobs[0].tgt); return [...new Set([...w, 'berry', 'soc', 'ram', 'psu', 'net', 'root', 'ssd0', 'usb'])].filter(id => exists(id) && nodeOf(id) && (id !== 'ssd0' || N.ssd0)); };
 function step() { if (!online) { if (stack.length) close(); return; } const l = stops(); stack.length = 0; if (ti % 2) show('tour'); else { stack.push(l[(ti / 2) % l.length]); show(); } ti++; }
-function startTour() { if (tour || !V.live) return; if (V.live.check?.on) return stopTour(); seek(null); stopPlay(); ti = 0; $('#tour').classList.add('on'); $('#tour').textContent = 'Stop tour'; step(); tour = setInterval(step, 11000); }
+function startTour() { if (tour || !V.live) return; if (V.live.check?.on || isUnlocked()) return stopTour(); closeTerm(); seek(null); stopPlay(); ti = 0; $('#tour').classList.add('on'); $('#tour').textContent = 'Stop tour'; step(); tour = setInterval(step, 11000); }
 function stopTour() { clearTimeout(idle); if (kiosk && !calm) idle = setTimeout(startTour, 90000); if (!tour) return; clearInterval(tour); tour = null; $('#tour').classList.remove('on'); $('#tour').textContent = 'Tour'; }
 $('#tour').onclick = () => tour ? (stopTour(), close()) : startTour();
 

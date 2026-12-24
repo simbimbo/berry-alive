@@ -4,7 +4,8 @@
 It reads the Pi's own counters and streams them to the browser once a second.
 
 It answers private networks only, and never shows command lines or file contents. It changes nothing on the Pi: the one thing
-a visitor can start is the check-up (checkup.py). Python standard library only, nothing to install.
+a visitor can start is the check-up (checkup.py). The terminal is a separate program that its owner has to turn on
+(terminal.py). Python standard library only, nothing to install.
 
     python3 berry_alive.py               serve this Pi on port 3141
     python3 berry_alive.py --demo pi4    serve made-up readings, for working on the page without a Pi
@@ -23,12 +24,14 @@ import sqlite3
 import statistics
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
 import checkup
+import terminal
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WEB = os.path.join(ROOT, 'web')
@@ -37,6 +40,7 @@ BIND = os.environ.get('BERRY_BIND', '0.0.0.0')
 PORT = int(os.environ.get('BERRY_PORT', '3141'))
 DU_FILE = os.environ.get('BERRY_DU', '')                  # folder sizes measured by the helper service, if installed
 LOOK_ONLY = os.environ.get('BERRY_LOOK_ONLY', '') not in ('', '0')          # leaves out everything a visitor can start
+TERMINAL = os.environ.get('BERRY_TERMINAL') or '/run/berry-alive-terminal/socket'      # where the terminal listens, if its owner turned it on
 VERSION = '0.2.0'
 
 HZ, PAGE = os.sysconf('SC_CLK_TCK'), os.sysconf('SC_PAGE_SIZE')
@@ -725,7 +729,7 @@ def read_all():
 
 def publish(st):
     global S, TICK
-    st['check'] = CHECK.live() if CHECK else None
+    st['check'], st['terminal'] = CHECK.live() if CHECK else None, not LOOK_ONLY
     row = [round(st['t'])] + make_row(st)
     st['row'], st['ev'] = row, EVENTS[-1]['id'] if EVENTS else 0
     RECENT.append(row)
@@ -845,12 +849,43 @@ class Web(BaseHTTPRequestHandler):
         except (ValueError, KeyError): self.send({'error': 'Bad request.'}, code=400)
         except (BrokenPipeError, ConnectionResetError, TimeoutError): pass
 
+    def ask_terminal(self, op, body=None):
+        """Passes one message to the terminal program and its answer back. The code is checked there, not here."""
+        body = body or {}
+        body.update(op=op, where='screen' if ipaddress.ip_address(self.client_address[0].split('%')[0]).is_loopback else 'network')
+        with socket.socket(socket.AF_UNIX) as s:
+            s.settimeout(20)
+            try:
+                s.connect(TERMINAL)
+                s.sendall(json.dumps(body).encode() + b'\n')
+                if op != 'watch':
+                    r = json.loads(s.makefile('rb').readline(100_000) or b'{"error":"The terminal did not answer."}')
+                    if op == 'hello': r['demo'] = bool(S.get('demo'))
+                    if op == 'unlock' and time.time() - LAST.get('term' + str('key' in r), 0) > 60:
+                        LAST['term' + str('key' in r)] = time.time()
+                        H.event('terminal', 'info' if 'key' in r else 'warn', 'Terminal opened' if 'key' in r else 'Wrong code for the terminal', '', 'soc')
+                    return self.send(r)
+            except OSError: return self.send({'error': 'The terminal is off.'})
+            self.send_response(200)
+            for k, v in (('Content-Type', 'application/octet-stream'), ('Cache-Control', 'no-store'), ('Connection', 'close')) + HEADERS: self.send_header(k, v)
+            self.end_headers()
+            self.connection.settimeout(20)
+            try:
+                while b := s.recv(65536): self.wfile.write(b)
+            except OSError: pass
+
     def do_POST(self):
         """The few things a visitor can start. Another web page cannot press these: a browser will not let it add this header, and its name would give it away."""
         self.close_connection = True                      # whatever else was sent is never read
         host, origin = self.headers.get('Host') or '', self.headers.get('Origin')
         if not allowed(self.client_address[0], host) or self.headers.get('X-Berry-Alive') != '1' or (origin and urlparse(origin).netloc.lower() != host.strip().lower()):
             return self.send({'error': 'Only the Berry Alive page can do this.'}, code=403)
+        if self.path.startswith('/api/terminal/') and not LOOK_ONLY:
+            op, n = self.path[14:], int(self.headers.get('Content-Length') or 0) if (self.headers.get('Content-Length') or '0').isdigit() else -1
+            try: body = json.loads(self.rfile.read(n)) if 0 < n <= 65536 else None
+            except (ValueError, OSError): body = None
+            if not isinstance(body, dict) or op not in ('unlock', 'watch', 'type', 'size', 'lock', 'end'): return self.send({'error': 'Bad request.'}, code=400)
+            return self.ask_terminal(op, body)
         if not CHECK: return self.send({'error': 'This Pi is set to look only.'}, code=403)
         if self.path == '/api/checkup/start':
             no = CHECK.start()
@@ -869,6 +904,7 @@ class Web(BaseHTTPRequestHandler):
             h, now = min(720.0, max(0.1, float(q.get('h', 24)))), time.time()
             return self.send({'cols': METRICS, 'rows': H.rows(now - h * 3600, now, h * 3600 / 1000)})
         if path == '/api/events': return self.send(list(EVENTS)[-250:])
+        if path == '/api/terminal': return self.send({'error': 'This Pi is set to look only.'}) if LOOK_ONLY else self.ask_terminal('hello')
         if path == '/api/checkups': return self.send(CHECK.past if CHECK else [])
         if path == '/api/services': return self.send(SLOW.get('svc') or [])
         if path == '/api/folder': return found(folder(q.get('p', '/')), 'Not measured yet. The first count takes a few minutes.' if not DU else 'Not in the last count.')
@@ -909,7 +945,7 @@ class Server(ThreadingHTTPServer):
 
 
 def main():
-    global H, CHECK
+    global H, CHECK, TERMINAL
     demo = None
     if '--demo' in sys.argv:
         import demo as demo_module
@@ -918,6 +954,9 @@ def main():
         H = History(':memory:')
         demo.fill()
         if not LOOK_ONLY: CHECK = checkup.Checkup(sys.modules[__name__], demo, past=demo.past_checkups())
+        TERMINAL = os.path.join(tempfile.mkdtemp(), 'socket')
+        pretend = terminal.Terminal('00:' + terminal.fingerprint('12345678', b'\0'), True, [sys.executable, '-B', os.path.join(ROOT, 'server', 'demo_shell.py')])
+        threading.Thread(target=terminal.serve(pretend, TERMINAL).serve_forever, daemon=True).start()
         threading.Thread(target=fast, args=(demo.read, False), daemon=True).start()
     else:
         os.makedirs(STATE, exist_ok=True)

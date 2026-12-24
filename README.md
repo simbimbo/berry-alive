@@ -16,6 +16,19 @@ Is it the power supply, the heat, the card or the Wi-Fi? Press **Check-up** and 
 
 Change something, such as the case, the card or the power supply, and check again. It shows what got better.
 
+## Use the terminal
+
+A real terminal on the touchscreen or in the browser, made for people who don't live in one. Tap a ready-made command such as **Free space** or **Busiest programs**, and see the real command behind it. Commands that change something are typed for you, and nothing runs until you press Enter. It has its own on-screen keyboard, and keys for Esc, Tab, Ctrl and Stop.
+
+It is **off** until you turn it on at the Pi:
+
+```sh
+sudo ./install.sh --terminal            # on the Pi's own screen
+sudo ./install.sh --terminal network    # also from other devices
+```
+
+The installer shows a code once. Whoever has that code can do everything your account can, `sudo` included. It locks after ten minutes without typing. Your shell keeps running, and the code brings it back.
+
 ## Install
 
 You need a Raspberry Pi with Raspberry Pi OS or another Linux that uses systemd, and Python 3.9 or newer. There is nothing else to download.
@@ -33,7 +46,9 @@ Then open `http://YOUR-PI.local:3141` on any device on the same network. (3141, 
 | `--port 8000` | Uses another port |
 | `--folders` | Also measures private folders, so you can see what is filling the disk |
 | `--allow 100.64.0.0/10` | Also answers another network, such as a VPN |
-| `--look-only` | Leaves out the check-up, so visitors can start nothing |
+| `--terminal` | Turns on the terminal, on the Pi's own screen. Add `network` for other devices too |
+| `--new-code` | With `--terminal`: replaces the code |
+| `--look-only` | Leaves out the check-up and the terminal, so visitors can start nothing |
 | `--uninstall` | Removes it |
 
 To update, run `git pull` and then `sudo ./install.sh` again with the same options.
@@ -66,8 +81,9 @@ So far it has only been tested on a real **Raspberry Pi 5**. The other drawings 
 - It has no accounts, no tracking and no cloud. The service is blocked from reaching the internet.
 - It only answers private network addresses. **Anyone on your network can open the page**, and there is no password. They can see program names, connected devices, the Wi-Fi network's name and which ports are open. Don't install it on a network you don't trust.
 - It never shows the arguments of a command, the contents of a file or people's account names.
-- The check-up is the only thing a visitor can start, and anyone on your network can start it. It changes no settings. It writes one 64 MB test file and deletes it, runs one at a time, rests in between, and stops early if the processor reaches 82 °C. Other programs go first while it runs. `--look-only` leaves it out.
-- Other web pages cannot start it behind your back. The server only accepts it from its own page.
+- The check-up is the only thing a visitor can start without a code, and anyone on your network can start it. It changes no settings. It writes one 64 MB test file and deletes it, runs one at a time, rests in between, and stops early if the processor reaches 82 °C. Other programs go first while it runs. `--look-only` leaves it out.
+- The terminal is off unless you turn it on. It is a separate program that runs as you and checks the code itself. Five wrong codes make it pause, and each one after that makes it pause longer. **The page is not encrypted**, so with `--terminal network` someone who can listen in on your network could read the code and what you type. Only use that on a network you trust, and never open it to the internet. Opening it, or trying a wrong code, shows up in the list of what happened.
+- Other web pages cannot start anything behind your back. The server only accepts these requests from its own page.
 - It runs as a throwaway system account that can write only to its own recordings.
 - `--folders` adds a second small service that can read folder sizes everywhere but has no network access. With it, folder names inside home folders become visible on the page. Folders for keys and passwords stay hidden.
 
@@ -87,8 +103,10 @@ Demo mode shows made-up readings, so you can work on the page without a Pi. The 
 | `server/berry_alive.py` | Reads the Pi, records, serves |
 | `server/checkup.py` | The check-up and its verdicts |
 | `server/workout.py` | The hard work one core does during a check-up |
+| `server/terminal.py` | The terminal: the code and the shell |
 | `server/demo.py` | Made-up readings |
 | `web/scene.js` | The picture. Board layouts are at the top, in millimetres |
+| `web/term.js`, `web/vt.js` | The terminal window, and the screen inside it |
 | `web/pages.js` | The details panel, one function per page |
 | `web/main.js` | Moving around, the timeline, the tour |
 
