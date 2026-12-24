@@ -18,6 +18,7 @@ export const ago = t => { const s = Date.now() / 1000 - t; return s < 45 ? 'just
 export const clock = (t, sec) => new Date(t * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', ...(sec ? { second: '2-digit' } : {}) });
 export const day = t => new Date(t * 1000).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' });
 export const get = async u => { const r = await fetch(u); const j = await r.json(); if (!r.ok) throw Error(j.error || r.status); return j; };
+export const post = async u => { const r = await fetch(u, { method: 'POST', headers: { 'X-Berry-Alive': '1' } }); const j = await r.json(); if (!r.ok) throw Error(j.error || r.status); return j; };
 
 /* Update the page in place, so scrolling, focus and bar animations survive the once-a-second refresh. */
 export function morph(to, html) {

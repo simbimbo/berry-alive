@@ -2,7 +2,7 @@
 # Installs Berry Alive as a background service. Run it again to update or to change an option.
 set -eu
 
-PORT=3141 FOLDERS= ALLOW= ACTION=install
+PORT=3141 FOLDERS= ALLOW= LOOK= ACTION=install
 APP=/opt/berry-alive UNITS=/etc/systemd/system
 
 usage() {
@@ -13,6 +13,7 @@ Usage: sudo ./install.sh [options]
   --folders      also measure private folders, so you can see what fills the disk.
                  Their names become visible to everyone on your network.
   --allow NET    also answer this network, for example a VPN: --allow 100.64.0.0/10
+  --look-only    leave out the check-up, so visitors can start nothing
   --uninstall    remove Berry Alive (keeps its recordings and tells you where they are)
 TEXT
 }
@@ -23,6 +24,7 @@ while [ $# -gt 0 ]; do
     --port) [ $# -gt 1 ] || fail "--port needs a number."; PORT=$2; shift ;;
     --allow) [ $# -gt 1 ] || fail "--allow needs a network, such as 100.64.0.0/10."; ALLOW=$2; shift ;;
     --folders) FOLDERS=1 ;;
+    --look-only) LOOK=1 ;;
     --uninstall) ACTION=uninstall ;;
     -h|--help) usage; exit 0 ;;
     *) usage >&2; exit 2 ;;
@@ -70,6 +72,7 @@ sed -e "s|@GROUPS@|${groups# }|" -e "s|@ALLOW@|$ALLOW|" install/berry-alive.serv
 {
   echo "BERRY_PORT=$PORT"
   [ -z "$ALLOW" ] || echo "BERRY_ALLOW=$ALLOW"
+  [ -z "$LOOK" ] || echo "BERRY_LOOK_ONLY=1"
   [ -z "$FOLDERS" ] || echo "BERRY_DU=/run/berry-alive-folders/sizes"
 } > /etc/default/berry-alive
 

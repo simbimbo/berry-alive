@@ -21,11 +21,33 @@ class Demo:
     def __init__(self, board, server):
         self.board, self.srv, self.t0 = board if board in NAMES else 'pi5', server, time.time()
         self.rnd = random.Random(7)
+        self.doing, self.since = None, 0                  # the step of a check-up that is being acted out
         self.server_state = {'services': [{'n': n, 'd': d, 'ok': True, 'cpu_s': c, 'rs': 0, 'pid': 0} for n, d, c in
                              (('home-assistant', 'Home Assistant', 5210.4), ('NetworkManager', 'Network Manager', 81.2), ('ssh', 'OpenBSD Secure Shell server', 4.1), ('cron', 'Regular background jobs', 1.9))]}
 
     def wave(self, t, period, lo, hi, phase=0.0):
         return lo + (hi - lo) * (.5 + .5 * math.sin(t / period * 2 * math.pi + phase))
+
+    # Acting out a check-up, so the page can be worked on without a Pi. The Pi 3 gets a weak supply, to show what a problem looks like.
+    def storage(self, stopped):
+        self.doing = 'storage'
+        try:
+            for _ in range(14): stopped(); time.sleep(.5)
+        finally: self.doing = None
+        return {'what': 'SD card', **{'pi5': {'write': 41.2, 'read': 88.5, 'iops': 3120}, 'pi4': {'write': 33.8, 'read': 43.9, 'iops': 2240}, 'pi3': {'write': 17.6, 'read': 22.4, 'iops': 1460}, 'zero': {'write': 8.7, 'read': 21.3, 'iops': 940}}[self.board]}
+
+    def net(self, stopped):
+        for _ in range(6): stopped(); time.sleep(.5)
+        return {'sent': 12, 'got': 12, 'ms': 3.4, **({'dbm': -56} if self.board in ('pi5', 'zero') else {})}
+
+    def begin_work(self, seconds): self.doing, self.since = 'workout', time.time()
+
+    def end_work(self): self.doing = None
+
+    def past_checkups(self):
+        import checkup
+        w = {'start': 49, 'peak': 81.2 if self.board != 'zero' else 71.5, 'secs': 40, 'flags': 4 if self.board != 'zero' else 0, 'vmin': 4.98 if self.board == 'pi5' else None, 'hot': False}
+        return [checkup.report({'workout': w, 'storage': {'what': 'SD card', 'write': 16.1, 'read': 22, 'iops': 1310}, 'net': {'sent': 12, 'got': 12, 'ms': 4.1}}, time.time() - 5 * 86400, NAMES[self.board])]
 
     def read(self, t=None):
         live, t = t is None, t or time.time()
@@ -33,15 +55,19 @@ class Demo:
         five, zero, total = b == 'pi5', b == 'zero', MEMORY[b]
         burst = max(0, math.sin(t / 47)) ** 6
         cores = [round(min(100, w(t, 19 + 7 * i, 4, 30, i) + burst * (62 - 11 * i) + 6 * r()), 1) for i in range(4)]
+        busy = min(1, (t - self.since) / 30) if live and self.doing == 'workout' else 0
+        if busy: cores = [round(97 + 3 * r(), 1) for _ in range(4)]
         load = sum(cores) / 4
         scale = min(1, total / 4000)
         beads = [{'n': n, 'c': c, 'cpu': round(cpu * (1 + 4 * burst if i < 3 else 1) * (.6 + .8 * r()), 1), 'mb': round(mb * scale, 1)} for i, (n, c, cpu, mb) in enumerate(PROGRAMS)]
+        if busy: beads.append({'n': 'workout.py', 'c': 4, 'cpu': round(sum(cores), 1), 'mb': 38.0})
         beads.sort(key=lambda e: -(e['mb'] + 20 * e['cpu']))
         used = int(sum(e['mb'] for e in beads) + total * .06)
         io = lambda base: round(base * burst * (.6 + .8 * r()))
         rails = [('VDD_CORE', .8, .6 + load / 30), ('3V3_SYS', 3.3, .09), ('1V1_SYS', 1.1, .24), ('3V7_WL_SW', 3.7, .06), ('DDR_VDD2', 1.1, .1), ('0V8_SW', .8, .33), ('1V8_SYS', 1.8, .14), ('DDR_VDDQ', .6, .03)]
         rails = sorted(({'id': n, 'name': self.srv.RAILS[n], 'a': round(a, 3), 'v': v, 'w': round(a * v, 3)} for n, v, a in rails), key=lambda x: -x['w']) if five else []
         disks = {'mmcblk0': dict(r=io(4e6), w=round(9000 * r()) + io(9e5), ops=round(40 * burst + 2 * r(), 1), busy=round(20 * burst, 1), rt=21 * GB, wt=9 * GB)}
+        if live and self.doing == 'storage': disks['mmcblk0'].update(w=round(3e7 * (.8 + .4 * r())), ops=310.0, busy=99.0)
         usb = []
         dev = lambda i, kind, name, mbps, ma, urbs, disk=None: usb.append({'id': i, 'vid': '0000:0000', 'kind': kind, 'name': name, 'what': self.srv.USB_KIND.get(kind, 'Hub'), 'mbps': mbps, 'ma': ma, 'ports': 4 if kind == 'hub' else 0, 'urbs': round(urbs, 1), 'disk': disk})
         if zero: dev('1-1', 'serial', 'Zigbee stick', 12, 100, 14 + 8 * r())
@@ -59,7 +85,7 @@ class Demo:
         net = {'wifi': {'if': 'wlan0', 'up': True, 'rx': round(w(t, 23, 300, 9000) + io(2.5e6)), 'tx': round(w(t, 31, 200, 5000)), 'rxt': 7 * GB, 'txt': 2 * GB, 'err': 0, 'dbm': round(w(t, 90, -61, -52))}}
         if b in ('pi4', 'pi3'): net['eth'] = {'if': 'eth0', 'up': True, 'rx': round(w(t, 17, 900, 60000)), 'tx': round(w(t, 29, 900, 30000)), 'rxt': 30 * GB, 'txt': 11 * GB, 'err': 0, 'mbps': 1000 if b == 'pi4' else 300}
         elif five: net['eth'] = {'if': 'eth0', 'up': False, 'rx': 0, 'tx': 0, 'rxt': 0, 'txt': 0, 'err': 0}
-        soc = 44 + load * .25 + w(t, 120, 0, 3)
+        soc = 44 + (busy * 22 if busy else load * .25) + w(t, 120, 0, 3)
         st = {'t': round(t, 2), 'demo': True, 'v': self.srv.VERSION, 'model': {'name': NAMES[b], 'full': NAMES[b], 'board': b, 'is_pi': True, 'host': 'demo'}, 'up': 1036800 + round(t - self.t0),
               'cpu': {'pct': round(load, 1), 'cores': cores, 'mhz': [int(w(load, 40, 1500, {'pi5': 2400, 'pi4': 1800, 'pi3': 1400, 'zero': 1000}[b]))] * 4, 'load': [round(load / 25, 2), .41, .38], 'ctx': 2100, 'fork': .4},
               'gpu': {'busy': round(w(t, 13, 2, 22), 1), 'jobs': round(w(t, 13, 8, 60), 1)} if b in ('pi5', 'pi4') else None,
@@ -67,7 +93,7 @@ class Demo:
               'temp': {'soc': round(soc, 1), 'io': round(soc + 3, 1) if five else None, 'pmic': round(soc + 1, 1) if b in ('pi5', 'pi4') else None, 'nvme0': 41.9 if five else None, 'nvme1': None},
               'fan': {'rpm': int(2400 + 2600 * burst), 'pwm': int(30 + 40 * burst)} if five else None, 'top': [{'pid': 0, 'name': e['n'], 'user': 'pi', 'kern': e['n'] == 'Kernel', 'cpu': e['cpu'], 'mb': e['mb']} for e in sorted(beads, key=lambda e: -e['cpu'])[:12]],
               'berry': beads, 'nkinds': len(beads), 'nproc': 212, 'jobs': [{'text': 'Transferring files', 'tgt': 'net'}] if burst > .3 else [], 'self': 1.4,
-              'power': {'rails': rails, 'watts': round(sum(x['w'] for x in rails), 2) if five else None, 'vin': round(5.08 - load / 1000, 3) if five else None, 'flags': 0},
+              'power': {'rails': rails, 'watts': round(sum(x['w'] for x in rails), 2) if five else None, 'vin': round(5.08 - load / 1000, 3) if five else None, 'flags': 0x10001 if busy > .3 and b == 'pi3' else 0},
               'pins': [{'n': i, 'mode': 'op' if i in (17, 27) else 'a0' if i in (2, 3) else 'ip', 'pull': 'pu' if i < 9 else 'pd', 'lvl': 'hi' if i < 9 or (i == 17 and t % 4 < 2) else 'lo', 'use': {2: 'SDA1', 3: 'SCL1', 17: 'output', 27: 'output'}.get(i, 'input')} for i in range(28)],
               'route': {'ms': round(w(t, 37, 2, 6), 1), 'gw': True}, 'wifi': {'ssid': 'Demo network', 'rate': '433 Mbit/s', 'chan': 44, 'ghz': 5.2}, 'conn': {'ssh': 1, 'web': 1, 'listen': [22, 1883, 8123, self.srv.PORT]}, 'store': store,
               'root': {'size': 64 * GB, 'used': 23 * GB, 'free': 41 * GB, 'on': 'mmcblk0'}, 'pcie': {'nvme0n1': {'gts': '8.0', 'x': '1'}} if five else {}, 'screens': [{'port': 'HDMI', 'mode': '1920x1080'}] if b != 'zero' else [], 'ins': [], 'crash': {}, 'rating': 5000 if five else None}

@@ -2,6 +2,7 @@
 import http.client
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import threading
@@ -11,6 +12,7 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'server'))
 import berry_alive as ba  # noqa: E402
+import checkup  # noqa: E402
 import demo  # noqa: E402
 
 
@@ -96,10 +98,11 @@ class WholeServer(unittest.TestCase):
         cls.server.shutdown()
         cls.server.server_close()
 
-    def ask(self, path, host='localhost', method='GET'):
+    def ask(self, path, host='localhost', method='GET', headers=()):
         c = http.client.HTTPConnection('127.0.0.1', self.server.server_port, timeout=5)
         c.putrequest(method, path, skip_host=True)
         c.putheader('Host', host)
+        for k, v in headers: c.putheader(k, v)
         c.endheaders()
         r = c.getresponse()
         body = r.read()
@@ -119,9 +122,73 @@ class WholeServer(unittest.TestCase):
 
     def test_it_refuses_what_it_should(self):
         self.assertEqual(self.ask('/', host='evil.example')[0], 403)
-        self.assertEqual(self.ask('/api/state', method='POST')[0], 501)
         for path in ('/../server/berry_alive.py', '/%2e%2e/LICENSE', '/nothing.js', '/api/proc?pid=999999999'): self.assertEqual(self.ask(path)[0], 404, path)
         for path in ('/api/proc?pid=../1', '/api/app', '/api/history?h=soon'): self.assertEqual(self.ask(path)[0], 400, path)
+
+
+    def test_only_the_page_itself_can_start_something(self):
+        ours, start = ('X-Berry-Alive', '1'), '/api/checkup/start'
+        ba.CHECK = checkup.Checkup(ba, self.demo)
+        try:
+            for headers, host in (((), 'localhost'), ((ours,), 'evil.example'), ((ours, ('Origin', 'http://evil.example')), 'localhost'), ((ours, ('Origin', 'null')), 'localhost')):
+                self.assertEqual(self.ask(start, host, 'POST', headers)[0], 403, (headers, host))
+            self.assertFalse(ba.CHECK.on)
+            self.assertEqual(self.ask(start)[0], 404)
+            self.assertEqual(self.ask(start, method='OPTIONS')[0], 501)
+            self.assertEqual(self.ask('/api/state', method='POST', headers=(ours,))[0], 404)
+            self.assertEqual(self.ask(start, method='POST', headers=(ours, ('Origin', 'http://localhost')))[0], 200)
+            self.assertEqual(self.ask(start, method='POST', headers=(ours,))[0], 409)
+            self.assertEqual(self.ask('/api/checkup/stop', method='POST', headers=(ours,))[0], 200)
+            for _ in range(40):
+                if not ba.CHECK.on: break
+                time.sleep(.1)
+            self.assertFalse(ba.CHECK.on)
+            self.assertEqual(ba.CHECK.past, [])
+            self.assertEqual(self.ask(start, method='POST', headers=(ours,))[0], 409)          # it rests between check-ups
+        finally: ba.CHECK = None
+        self.assertEqual(self.ask(start, method='POST', headers=(ours,))[0], 403)              # look-only
+
+
+class Checkups(unittest.TestCase):
+    WORK = {'start': 48, 'peak': 66, 'secs': 40, 'flags': 0, 'vmin': None, 'hot': False}
+
+    def test_verdicts(self):
+        for judge, m, sev in ((checkup.judge_storage, {'what': 'SD card', 'write': 25, 'iops': 2000}, 'ok'), (checkup.judge_storage, {'what': 'SD card', 'write': 25, 'iops': 700}, 'warn'), (checkup.judge_storage, {'what': 'SD card', 'write': 2, 'iops': 700}, 'bad'),
+                              (checkup.judge_storage, None, 'skip'), (checkup.judge_net, {'sent': 12, 'got': 12, 'ms': 4}, 'ok'), (checkup.judge_net, {'sent': 12, 'got': 11, 'ms': 4}, 'warn'), (checkup.judge_net, {'sent': 12, 'got': 3, 'ms': 4}, 'bad'),
+                              (checkup.judge_net, {'sent': 12, 'got': 0, 'ms': None}, 'skip'), (checkup.judge_net, {'sent': 12, 'got': 12, 'ms': 4, 'dbm': -80}, 'warn'), (checkup.judge_net, None, 'skip')):
+            self.assertEqual(judge(m)[0], sev, m)
+        for judge, change, sev in ((checkup.judge_power, {}, 'ok'), (checkup.judge_power, {'flags': 1}, 'bad'), (checkup.judge_power, {'flags': None}, 'skip'), (checkup.judge_power, {'secs': 5}, 'skip'), (checkup.judge_cooling, {}, 'ok'),
+                                   (checkup.judge_cooling, {'peak': 78}, 'warn'), (checkup.judge_cooling, {'flags': 8}, 'warn'), (checkup.judge_cooling, {'peak': 83, 'hot': True}, 'bad'), (checkup.judge_cooling, {'peak': None}, 'skip')):
+            self.assertEqual(judge({**self.WORK, **change})[0], sev, change)
+
+    def test_a_report_with_nothing_measured_still_works(self):
+        r = checkup.report({}, 1)
+        self.assertEqual({x['sev'] for x in r['res']}, {'skip'})
+        json.dumps(r)
+
+    def test_ping(self):
+        self.assertEqual(checkup.parse_ping('12 packets transmitted, 11 received, 8.3% packet loss, time 2765ms\nrtt min/avg/max/mdev = 1.1/3.5/9.0/1.2 ms'), {'sent': 12, 'got': 11, 'ms': 3.5})
+        self.assertEqual(checkup.parse_ping('12 packets transmitted, 0 received, 100% packet loss')['ms'], None)
+
+    @unittest.skipUnless(hasattr(os, 'posix_fadvise'), 'Linux only')
+    def test_the_storage_test_leaves_nothing_behind(self):
+        with tempfile.TemporaryDirectory() as d:
+            m = checkup.measure_storage(d, 'SD card', lambda: None)
+            if m: self.assertGreater(m['iops'], 0)
+            self.assertEqual(os.listdir(d), [])
+
+    def test_the_workout_stops_by_itself(self):
+        out = subprocess.run([sys.executable, os.path.join(ROOT, 'server', 'workout.py'), '1.3'], capture_output=True, text=True, timeout=10)
+        self.assertGreater(int(out.stdout.split()[0]), 0)
+
+    def test_results_survive_a_restart(self):
+        with tempfile.TemporaryDirectory() as d:
+            h = ba.History(os.path.join(d, 'h.db'))
+            for t in (5, 9): h.add_checkup(checkup.report({}, t))
+            h.db.close()
+            again = ba.History(os.path.join(d, 'h.db'))
+            self.assertEqual([r['t'] for r in again.checkups()], [5, 9])
+            again.db.close()
 
 
 if __name__ == '__main__':

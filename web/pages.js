@@ -1,5 +1,5 @@
 /* The details panel: one page per part. Each page is a function of the state, so it works live and in recordings. */
-import { esc, bytes, bps, n0, big, dur, ago, clock, day, clamp, get } from './lib.js';
+import { esc, post, bytes, bps, n0, big, dur, ago, clock, day, clamp, get } from './lib.js';
 import { chart, FMT, D } from './chart.js';
 import { V, N, pinState, stats, usbDevs, ssds, storeFill } from './scene.js';
 
@@ -48,6 +48,34 @@ function drive(s, disk, title, cols, temp) {
   };
 }
 
+/* ---------- the check-up: the one thing here that makes the Pi do something ---------- */
+const COLOR = { bad: 'bad', warn: 'warn', ok: 'ok', skip: 'mute' };
+const DOING = { storage: 'Writing and reading back a test file', net: 'Sending messages to the router', workout: 'Every core at full effort' };
+let oops = '';
+export const checkup = async what => { oops = ''; try { await post('api/checkup/' + what); } catch (e) { oops = e.message; } refresh(); };
+/* The same measurement in two check-ups. `sign` says which direction is better, `least` is how much of a change means anything. */
+const versus = (a, b) => [['rise', 'Warmed up by', '°C', -1, 2], ['peak', 'Hottest', '°C', -1, 2], ['vmin', 'Lowest voltage', 'V', 1, .04], ['write', 'Writing', 'MB/s', 1, .15], ['read', 'Reading', 'MB/s', 1, .15], ['iops', 'Small reads', '/s', 1, .15], ['ms', 'Router answers in', 'ms', -1, 5]].map(([k, name, unit, sign, least]) => {
+  const x = a.num[k], y = b.num[k]; if (x == null || y == null || (['rise', 'peak'].includes(k) && a.num.secs !== b.num.secs)) return null;
+  const f = v => k === 'iops' ? big(v) : n0(v, k === 'vmin' ? 2 : k === 'ms' ? 1 : 0), diff = (y - x) * sign, same = Math.abs(diff) < (least === .15 ? .15 * x : least);
+  return { k: name, v: `${f(x)} → ${f(y)} ${unit}`, s: same ? 'About the same' : diff > 0 ? 'Better' : 'Worse', dot: same ? '' : diff > 0 ? 'ok' : 'warn' };
+});
+function checkupPage() {
+  const k = V.live?.check, s = V.live; if (!k) return { t: 'Check-up', h: lead('This Pi is set to look only.') };
+  if (k.on) {
+    const at = k.steps.findIndex(([id]) => id === k.step);
+    return { t: 'Check-up', h: lead(k.step === 'workout' ? 'The Pi is working as hard as it can. Watch the cores heat up.' : 'Watch the board while the test runs.') +
+      `<ul class="steps" data-key="steps">${k.steps.map(([id, n], i) => `<li class="${i < at ? 'done' : i === at ? 'now' : ''}"><i></i><span>${esc(i === at ? DOING[id] : n)}</span><span>${i === at && k.left != null ? k.left + ' s' : ''}</span></li>`).join('')}</ul>` +
+      nums([s.temp.soc != null && [n0(s.temp.soc), '°C', 'processor'], [n0(s.cpu.pct), '%', 'effort'], s.power?.vin && [n0(s.power.vin, 2), 'V', 'supply']]) + `<button type="button" class="do stop" data-key="stop" data-check="stop">Stop</button>` +
+      (s.temp.soc != null ? chart({ title: 'Temperature', m: ['t_soc'], unit: '°', min: null, colors: ['compute'] }) : '') };
+  }
+  const c = live('checkups' + k.last, 'api/checkups', 60000), all = c.v || [], r = all.at(-1), old = all.at(-2), todo = r?.res.filter(x => x.sev === 'bad' || x.sev === 'warn').length;
+  return { t: 'Check-up', h: lead(!r ? 'Find out what holds your Pi back. For about a minute it works as hard as it can, while the power supply, cooling, storage and connection are tested.' : todo ? `${todo} thing${todo > 1 ? 's' : ''} to fix. Checked ${ago(r.t)}.` : `Nothing to fix. Checked ${ago(r.t)}.`) +
+    (oops ? `<p class="oops" role="alert">${esc(oops)}</p>` : '') +
+    (r ? `<ul class="found" data-key="found">${r.res.map(x => `<li style="--c:var(--${COLOR[x.sev]})"><b>${esc(x.title)}</b><p>${esc(x.why)}</p>${x.fix ? `<p class="fix">${esc(x.fix)}</p>` : ''}</li>`).join('')}</ul>` : '') +
+    `<button type="button" class="do" data-key="start" data-check="start">${r ? 'Check again' : 'Start the check-up'}</button>` + (old ? rows(`Compared with ${day(old.t)}, ${clock(old.t)}`, versus(old, r)) : r ? note('Change something, such as the case, the card or the power supply, then check again to see if it helped.') : '') +
+    note('It changes no settings. It writes one 64 MB test file and deletes it, and it stops early if the processor gets too hot.') };
+}
+
 /* ---------- pages ---------- */
 const pages = {
   pi: s => { const m = s.model, open = Object.keys(N).filter(k => N[k].l && !N[k].page), out = ['net', 'psu', 'scope', 'berry', 'screen', 'usb', 'ssd0', 'ssd1']; return { t: m.name, h: lead(`${m.host}, running for ${dur(s.up || 0)}.`) + nums([[n0(s.cpu.pct), '%', 'processor'], s.temp.soc != null && [n0(s.temp.soc), '°C', 'temperature'], s.power?.watts != null && [n0(s.power.watts, 1), 'W', 'power']]) + rows('On the board', open.filter(k => !out.includes(k) && !k.startsWith('dev:')).map(k => ({ k: N[k].name, go: k }))) + rows('Around it', open.filter(k => out.includes(k) || k.startsWith('dev:')).map(k => ({ k: N[k].name, go: k }))) + rows('About', [{ k: 'Model', s: m.full, src: '/proc/device-tree/model' }, { k: 'Berry Alive', v: V.live?.v }]) }; },
@@ -94,7 +122,8 @@ const pages = {
   eth: s => { const e = s.net.eth || {}; return { t: 'Ethernet', h: lead(e.up ? 'Connected by cable.' : 'No cable plugged in.') + (e.up ? past(s) + nums([rateNum(e.rx, 'coming in'), rateNum(e.tx, 'going out'), e.mbps > 0 && [e.mbps, 'Mb/s', 'link speed']]) + span() + inOut('Traffic', 'eth_rx', 'eth_tx', ['In', 'Out'], ['net', 'compute']) + (e.rxt != null ? rows('Since the Pi started', [{ k: 'Moved', v: `${bytes(e.rxt)} in, ${bytes(e.txt)} out` }, { k: 'Dropped or failed packets', v: big(e.err), src: '/proc/net/dev' }]) : '') : '') }; },
   listen: s => ({ t: 'What answers on this Pi', h: lead('Programs that other machines can connect to, by port number.') + rows('', (s.conn?.listen || []).map(p => ({ k: PORTS[p] || (p === +location.port ? 'Berry Alive' : 'Port ' + p), v: 'port ' + p, src: '/proc/net/tcp' })), 'Nothing.') + note('Programs that only talk within the Pi are left out.') }),
   screen: s => ({ t: 'Screen', h: rows('', (V.live?.screens || []).map(x => ({ k: x.port, v: x.mode.replace('x', ' × '), src: '/sys/class/drm' }))) + (s.gpu ? nums([[n0(s.gpu.busy), '%', 'graphics busy'], [n0(s.gpu.jobs), '/s', 'drawing jobs']]) + span() + chart({ title: 'Graphics load', m: ['gpu'], unit: '%', max: 100 }) : note('This model does not report how busy its graphics are.')) }),
-  insights: s => { const g = {}; (s.ins || []).forEach((i, n) => (g[i.sev] ||= []).push([i, n])); return { t: 'What stands out', h: (s.ins?.length ? '' : lead('Nothing. Everything looks good.')) + ['bad', 'warn', 'info'].filter(k => g[k]).map(k => rows(SEVS[k], g[k].map(([i, n]) => ({ id: i.title, k: i.title, s: i.why, dot: k, go: 'insight:' + n })))).join('') + rows('', [{ k: 'Everything that happened', go: 'events' }]) + note('Checked every 5 seconds.') }; },
+  insights: s => { const g = {}; (s.ins || []).forEach((i, n) => (g[i.sev] ||= []).push([i, n])); return { t: 'What stands out', h: (s.ins?.length ? '' : lead('Nothing. Everything looks good.')) + ['bad', 'warn', 'info'].filter(k => g[k]).map(k => rows(SEVS[k], g[k].map(([i, n]) => ({ id: i.title, k: i.title, s: i.why, dot: k, go: 'insight:' + n })))).join('') + rows('', [V.live?.check && { k: 'Give it a check-up', go: 'checkup' }, { k: 'Everything that happened', go: 'events' }]) + note('Checked every 5 seconds.') }; },
+  checkup: checkupPage,
   events: () => { const c = live('ev', 'api/events'); let d = ''; return { t: 'What happened', h: c.v ? c.v.slice().reverse().map(e => { const x = day(e.t), h = x !== d ? `<h2 data-key="${x}" style="margin-top:14px">${x}</h2>` : ''; d = x; return h + `<ul class="rows" data-key="e${e.id}">${row({ k: e.text, v: clock(e.t), dot: e.sev, s: e.raw, go: exists(e.tgt) ? e.tgt : '' })}</ul>`; }).join('') : note('Loading') }; },
   crashing: s => ({ t: 'Crashing services', h: lead('These start, fail and start again.') + rows('', Object.entries(s.crash || {}).map(([k, v]) => ({ k, v: big(v.n) + ' restarts', s: `Last try ${ago(v.t)}`, dot: 'warn', src: 'the restart counter in the system journal' }))) + note('To see why, run this on the Pi: journalctl -u NAME -n 50') }),
   services: () => { const c = live('svc', 'api/services', 8000); return { t: 'Background services', h: c.v ? rows('', c.v.map(x => ({ id: x.n, k: x.n, v: x.ok ? dur(x.cpu_s) + ' work' : 'Failed', s: x.d + (x.rs ? `. Restarted ${x.rs} times` : ''), dot: x.ok ? 'ok' : 'bad', go: x.pid ? 'proc:' + x.pid : '' })), 'None.') : note('Loading') }; },

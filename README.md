@@ -10,6 +10,12 @@ Berry Alive draws the Pi it runs on, live, in your browser. Data moves along the
 
 **Nothing moves unless a reading is behind it.** If a dot travels from the USB port to the processor, that is USB traffic.
 
+## Give it a check-up
+
+Is it the power supply, the heat, the card or the Wi-Fi? Press **Check-up** and the Pi finds out. For about a minute it really works: it writes and reads a test file, sends messages to the router and runs every core at full effort, while you watch it happen on the board. Then it tells you in plain words what to fix.
+
+Change something, such as the case, the card or the power supply, and check again. It shows what got better.
+
 ## Install
 
 You need a Raspberry Pi with Raspberry Pi OS or another Linux that uses systemd, and Python 3.9 or newer. There is nothing else to download.
@@ -27,6 +33,7 @@ Then open `http://YOUR-PI.local:3141` on any device on the same network. (3141, 
 | `--port 8000` | Uses another port |
 | `--folders` | Also measures private folders, so you can see what is filling the disk |
 | `--allow 100.64.0.0/10` | Also answers another network, such as a VPN |
+| `--look-only` | Leaves out the check-up, so visitors can start nothing |
 | `--uninstall` | Removes it |
 
 To update, run `git pull` and then `sudo ./install.sh` again with the same options.
@@ -59,7 +66,8 @@ So far it has only been tested on a real **Raspberry Pi 5**. The other drawings 
 - It has no accounts, no tracking and no cloud. The service is blocked from reaching the internet.
 - It only answers private network addresses. **Anyone on your network can open the page**, and there is no password. They can see program names, connected devices, the Wi-Fi network's name and which ports are open. Don't install it on a network you don't trust.
 - It never shows the arguments of a command, the contents of a file or people's account names.
-- It can only look. There is no button that changes anything, and the server only answers read requests.
+- The check-up is the only thing a visitor can start, and anyone on your network can start it. It changes no settings. It writes one 64 MB test file and deletes it, runs one at a time, rests in between, and stops early if the processor reaches 82 °C. Other programs go first while it runs. `--look-only` leaves it out.
+- Other web pages cannot start it behind your back. The server only accepts it from its own page.
 - It runs as a throwaway system account that can write only to its own recordings.
 - `--folders` adds a second small service that can read folder sizes everywhere but has no network access. With it, folder names inside home folders become visible on the page. Folders for keys and passwords stay hidden.
 
@@ -77,6 +85,8 @@ Demo mode shows made-up readings, so you can work on the page without a Pi. The 
 | File | What is in it |
 | --- | --- |
 | `server/berry_alive.py` | Reads the Pi, records, serves |
+| `server/checkup.py` | The check-up and its verdicts |
+| `server/workout.py` | The hard work one core does during a check-up |
 | `server/demo.py` | Made-up readings |
 | `web/scene.js` | The picture. Board layouts are at the top, in millimetres |
 | `web/pages.js` | The details panel, one function per page |

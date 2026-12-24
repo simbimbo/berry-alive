@@ -3,8 +3,8 @@
 
 It reads the Pi's own counters and streams them to the browser once a second.
 
-Read-only by design: it answers GET requests only, on private networks only, and never shows command lines or
-file contents. Python standard library only, nothing to install.
+It answers private networks only, and never shows command lines or file contents. It changes nothing on the Pi: the one thing
+a visitor can start is the check-up (checkup.py). Python standard library only, nothing to install.
 
     python3 berry_alive.py               serve this Pi on port 3141
     python3 berry_alive.py --demo pi4    serve made-up readings, for working on the page without a Pi
@@ -28,13 +28,16 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
+import checkup
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WEB = os.path.join(ROOT, 'web')
 STATE = os.environ.get('BERRY_STATE') or os.environ.get('STATE_DIRECTORY') or os.path.join(ROOT, 'state')
 BIND = os.environ.get('BERRY_BIND', '0.0.0.0')
 PORT = int(os.environ.get('BERRY_PORT', '3141'))
 DU_FILE = os.environ.get('BERRY_DU', '')                  # folder sizes measured by the helper service, if installed
-VERSION = '0.1.0'
+LOOK_ONLY = os.environ.get('BERRY_LOOK_ONLY', '') not in ('', '0')          # leaves out everything a visitor can start
+VERSION = '0.2.0'
 
 HZ, PAGE = os.sysconf('SC_CLK_TCK'), os.sysconf('SC_PAGE_SIZE')
 NCPU = os.cpu_count() or 1
@@ -114,7 +117,8 @@ class History:
         self.db.executescript(
             'PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;'
             'CREATE TABLE IF NOT EXISTS m(t INTEGER PRIMARY KEY, v TEXT);'
-            'CREATE TABLE IF NOT EXISTS ev(id INTEGER PRIMARY KEY, t REAL, kind TEXT, sev TEXT, text TEXT, raw TEXT, tgt TEXT);')
+            'CREATE TABLE IF NOT EXISTS ev(id INTEGER PRIMARY KEY, t REAL, kind TEXT, sev TEXT, text TEXT, raw TEXT, tgt TEXT);'
+            'CREATE TABLE IF NOT EXISTS checkup(t INTEGER PRIMARY KEY, v TEXT);')
         cols = self.db.execute('SELECT v FROM m WHERE t=0').fetchone()
         if cols and json.loads(cols[0]) != METRICS:       # the columns changed: old rows can no longer be read
             self.db.execute('DELETE FROM m')
@@ -147,6 +151,14 @@ class History:
             self.db.execute('DELETE FROM ev WHERE t<?', (now - 60 * 86400,))
             self.db.commit()
 
+    def checkups(self):
+        with self.lock: return [json.loads(v) for v, in self.db.execute('SELECT v FROM (SELECT t,v FROM checkup ORDER BY t DESC LIMIT 20) ORDER BY t')]
+
+    def add_checkup(self, r):
+        with self.lock:
+            self.db.execute('INSERT OR REPLACE INTO checkup VALUES(?,?)', (r['t'], json.dumps(r)))
+            self.db.commit()
+
     def rows(self, a, b, step):
         with self.lock:
             found = self.db.execute('SELECT MIN(t),v FROM m WHERE t>=? AND t<=? AND t>0 GROUP BY t/?', (int(a), int(b), max(10, int(step)))).fetchall()
@@ -160,6 +172,7 @@ class History:
 
 
 H = None                                                  # set in main()
+CHECK = None                                              # set in main(), unless this Pi is look-only
 
 
 # ------------------------------------------------------------------ fast readings, once a second
@@ -651,7 +664,7 @@ def insights():
     cut = time.time() - 86400
     for (text, tgt), n in collections.Counter((e['text'], e['tgt']) for e in list(EVENTS) if e['t'] > cut and e['sev'] == 'bad').items():
         add('warn', text, f"{n} time{'s' if n > 1 else ''} in the last 24 hours.", 'System journal', tgt)
-    if len(RECENT) > 600:                                 # unusual, compared with its own last 24 hours
+    if len(RECENT) > 600 and not (CHECK and (CHECK.on or time.monotonic() - CHECK.ended < 180)):                                 # unusual, compared with its own last 24 hours
         for k, label, unit, tgt, floor in (('watts', 'Board power', ' W', 'psu', 1.0), ('t_soc', 'Processor temperature', ' °C', 'soc', 6), ('mem', 'Memory in use', ' MB', 'ram', 600), ('ping', 'Router response time', ' ms', 'net', 25)):
             if k not in BASE: continue
             i = METRICS.index(k) + 1
@@ -712,6 +725,7 @@ def read_all():
 
 def publish(st):
     global S, TICK
+    st['check'] = CHECK.live() if CHECK else None
     row = [round(st['t'])] + make_row(st)
     st['row'], st['ev'] = row, EVENTS[-1]['id'] if EVENTS else 0
     RECENT.append(row)
@@ -831,6 +845,21 @@ class Web(BaseHTTPRequestHandler):
         except (ValueError, KeyError): self.send({'error': 'Bad request.'}, code=400)
         except (BrokenPipeError, ConnectionResetError, TimeoutError): pass
 
+    def do_POST(self):
+        """The few things a visitor can start. Another web page cannot press these: a browser will not let it add this header, and its name would give it away."""
+        self.close_connection = True                      # whatever else was sent is never read
+        host, origin = self.headers.get('Host') or '', self.headers.get('Origin')
+        if not allowed(self.client_address[0], host) or self.headers.get('X-Berry-Alive') != '1' or (origin and urlparse(origin).netloc.lower() != host.strip().lower()):
+            return self.send({'error': 'Only the Berry Alive page can do this.'}, code=403)
+        if not CHECK: return self.send({'error': 'This Pi is set to look only.'}, code=403)
+        if self.path == '/api/checkup/start':
+            no = CHECK.start()
+            return self.send({'error': no} if no else {'ok': True}, code=409 if no else 200)
+        if self.path == '/api/checkup/stop':
+            CHECK.stop()
+            return self.send({'ok': True})
+        self.send({'error': 'Nothing here.'}, code=404)
+
     def answer(self, path, q):
         found = lambda r, missing: self.send(r or {'error': missing}, code=200 if r else 404)
         if path == '/api/stream': return self.stream()
@@ -840,6 +869,7 @@ class Web(BaseHTTPRequestHandler):
             h, now = min(720.0, max(0.1, float(q.get('h', 24)))), time.time()
             return self.send({'cols': METRICS, 'rows': H.rows(now - h * 3600, now, h * 3600 / 1000)})
         if path == '/api/events': return self.send(list(EVENTS)[-250:])
+        if path == '/api/checkups': return self.send(CHECK.past if CHECK else [])
         if path == '/api/services': return self.send(SLOW.get('svc') or [])
         if path == '/api/folder': return found(folder(q.get('p', '/')), 'Not measured yet. The first count takes a few minutes.' if not DU else 'Not in the last count.')
         if path == '/api/app': return found(app(q['n']), 'That program has ended.')
@@ -879,7 +909,7 @@ class Server(ThreadingHTTPServer):
 
 
 def main():
-    global H
+    global H, CHECK
     demo = None
     if '--demo' in sys.argv:
         import demo as demo_module
@@ -887,10 +917,12 @@ def main():
         demo = demo_module.Demo(rest[0] if rest else 'pi5', sys.modules[__name__])
         H = History(':memory:')
         demo.fill()
+        if not LOOK_ONLY: CHECK = checkup.Checkup(sys.modules[__name__], demo, past=demo.past_checkups())
         threading.Thread(target=fast, args=(demo.read, False), daemon=True).start()
     else:
         os.makedirs(STATE, exist_ok=True)
         H = History(os.path.join(STATE, 'history.db'))
+        if not LOOK_ONLY: CHECK = checkup.Checkup(sys.modules[__name__], checkup.Real(sys.modules[__name__]), H.add_checkup, H.checkups())
         find_hwmon()
         SLOW['rating'] = supply_rating()
         storage()
@@ -902,6 +934,7 @@ def main():
         if not MODEL['is_pi']: print('This does not look like a Raspberry Pi. Some readings will be missing.', flush=True)
 
     def bye(*_):
+        if CHECK: CHECK.probe.end_work()
         H.flush()
         os._exit(0)
     signal.signal(signal.SIGTERM, bye)

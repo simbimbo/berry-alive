@@ -21,7 +21,7 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;touch-
 #say[data-s=ok] i{background:var(--ok)}#say[data-s=info] i{background:var(--usb)}
 #say[data-s=off] i{background:none;border:2px dashed var(--bad)}
 #clock{font:500 21px/1 Saira;font-variant-numeric:tabular-nums;white-space:nowrap}
-#tour{padding:7px 12px;border-radius:4px;background:var(--btn);white-space:nowrap}#tour.on{background:var(--gold);color:#241102}
+#tour,#check{padding:7px 12px;min-height:36px;border-radius:4px;background:var(--btn);white-space:nowrap}#check{background:var(--berry);color:#2a0716;font-weight:700}#check.on{background:var(--gold);color:#241102}#tour.on{background:var(--gold);color:#241102}
 #layers{position:fixed;left:10px;bottom:calc(var(--botH) + 10px);display:flex;gap:6px;z-index:4;max-width:calc(100vw - 20px);overflow-x:auto;scrollbar-width:none}
 #layers button{display:flex;align-items:center;gap:7px;padding:8px 11px;border-radius:4px;background:var(--bar);font-size:14px;white-space:nowrap}
 #layers i{width:16px;height:5px;border-radius:3px;background:var(--c)}
@@ -79,5 +79,13 @@ button.row:hover{background:var(--mask2)}
 #demo{background:var(--gold);color:#241102;font:700 15px/1 Saira;padding:5px 9px;border-radius:4px}
 #ranges button{white-space:nowrap}
 @media(max-width:600px){#lay{display:none}#toasts{top:calc(var(--topH) + 8px);bottom:auto}}
+/* the check-up */
+.do{display:block;width:100%;min-height:56px;border-radius:6px;background:var(--berry);color:#2a0716;font:700 21px/1 Saira}.do:active{filter:brightness(.88)}.do.stop{background:var(--mask3);color:var(--silk)}
+.oops{color:var(--warn)}
+.steps{list-style:none;padding:0;display:grid;gap:12px}.steps li{display:grid;grid-template-columns:22px 1fr auto;gap:10px;align-items:center;color:var(--mute)}.steps li.now{color:var(--silk);font-weight:700}.steps li.done{color:var(--silk)}
+.steps i{width:18px;height:18px;border-radius:50%;border:2px solid var(--mask3)}.steps .now i{border-color:var(--gold);border-right-color:transparent;animation:spin 1s linear infinite}.steps .done i{background:var(--ok);border-color:var(--ok)}
+@keyframes spin{to{transform:rotate(360deg)}}
+.found{list-style:none;padding:0;display:grid;gap:10px}.found li{background:var(--mask2);border-left:5px solid var(--c);border-radius:0 5px 5px 0;padding:11px 13px}.found b{display:block;font:700 20px/1.15 Saira}.found p{font-size:14px;color:var(--mute);margin-top:4px}.found .fix{color:var(--silk)}
+@media(max-width:600px){#clock{display:none}}
 /* no contact: the last picture stays, clearly greyed */
 body.stale canvas,body.stale #ibody{filter:grayscale(1) brightness(.6);transition:filter .6s}
