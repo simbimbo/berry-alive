@@ -481,6 +481,7 @@ class AppStore(unittest.TestCase):
         def stop(self): self.gate.set()
         def repair(self): pass
         def tidy(self): pass
+        def unasked(self, packages): return [p for p in packages if p in self.there]
 
     def setUp(self):
         self.t = tempfile.TemporaryDirectory()

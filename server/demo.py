@@ -118,6 +118,7 @@ class Demo:
             def stop(self): self.halt = True
             def repair(self): pass
             def tidy(self): pass
+            def unasked(self, packages): return []
         return store.Store(Pretend(), tempfile.mkdtemp())
 
     def past_checkups(self):

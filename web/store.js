@@ -6,13 +6,11 @@ import { live, cache, lead, note, redraw } from './pages.js';
 const ART = {
   scratch: ['#e08a1e', '<path d="M10 14h11a4 4 0 0 0 8 0h9v9H10z" fill="#fff"/><path d="M10 26h7a4 4 0 0 0 8 0h9v9H10z" fill="#fff" opacity=".7"/>'],
   thonny: ['#4a7fd1', '<path d="M12 12h24M24 12v24" stroke="#fff" stroke-width="6"/><circle cx="35" cy="33" r="4" fill="#ffd45c"/>'],
-  sonicpi: ['#d6417f', '<path d="M8 25h5l4-12 6 24 5-18 4 10 3-4h5" stroke="#fff" stroke-width="3.5"/>'],
   fritzing: ['#a8322f', '<rect x="16" y="15" width="16" height="18" rx="2" fill="#fff"/><path d="M8 19h8M8 24h8M8 29h8M32 19h8M32 24h8M32 29h8" stroke="#fff" stroke-width="3"/>'],
   stellarium: ['#1d3f7a', '<path d="M24 8l4 11 11 1-9 7 3 11-9-6-9 6 3-11-9-7 11-1z" fill="#ffe28a"/><circle cx="38" cy="10" r="2" fill="#fff"/><circle cx="9" cy="37" r="2" fill="#fff"/>'],
   gcompris: ['#3f9a56', '<rect x="9" y="25" width="14" height="14" rx="2" fill="#ffd45c"/><rect x="25" y="25" width="14" height="14" rx="2" fill="#ff8a7a"/><rect x="17" y="9" width="14" height="14" rx="2" fill="#fff"/>'],
   tuxpaint: ['#8a55d6', '<path d="M37 9L22 25" stroke="#fff" stroke-width="5"/><path d="M20 26c-7 0-5 8-12 11 9 3 18 0 16-7z" fill="#ffd45c"/>'],
   supertux: ['#2b8fc4', '<ellipse cx="24" cy="26" rx="12" ry="14" fill="#1c1c28"/><ellipse cx="24" cy="29" rx="8" ry="10" fill="#fff"/><circle cx="20" cy="18" r="2.5" fill="#fff"/><circle cx="28" cy="18" r="2.5" fill="#fff"/><path d="M20 22h8l-4 4z" fill="#ffb22e"/>'],
-  kart: ['#c8402f', '<path d="M8 28l6-9h13l5 6h8v8H8z" fill="#fff"/><circle cx="15" cy="34" r="5" fill="#1c1c28"/><circle cx="34" cy="34" r="5" fill="#1c1c28"/>'],
   luanti: ['#5b8a35', '<path d="M24 8l14 8-14 8-14-8z" fill="#a6dc6a"/><path d="M10 16l14 8v16l-14-8z" fill="#8a5a33"/><path d="M38 16l-14 8v16l14-8z" fill="#6b4425"/>'],
   bubble: ['#2f6f9f', '<circle cx="16" cy="16" r="7" fill="#ff8a7a"/><circle cx="32" cy="16" r="7" fill="#ffd45c"/><circle cx="24" cy="30" r="7" fill="#8fe0a8"/>'],
   cards: ['#1f7a55', '<rect x="10" y="12" width="17" height="25" rx="3" fill="#e8dcf2" transform="rotate(-10 18 24)"/><rect x="20" y="11" width="17" height="25" rx="3" fill="#fff"/><path d="M28.500 29c-9-6-5-12 0-8 5-4 9 2 0 8z" fill="#e0405c"/>'],

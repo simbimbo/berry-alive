@@ -60,7 +60,7 @@ It is **off** until you turn it on at the Pi. This also turns on `--screen`:
 sudo ./install.sh --store
 ```
 
-- The list is short on purpose: 17 free apps, from Scratch and Tux Paint to LibreOffice and Kodi. The store can add nothing else. The list is in `server/store.py`.
+- The list is short on purpose: 15 free apps, from Scratch and Tux Paint to LibreOffice and Kodi. The store can add nothing else. The list is in `server/store.py`.
 - Everything comes from the software library your Pi already uses (`apt`), so the apps get the same security updates.
 - The first time, you choose a PIN of four digits. It is needed to add, update or remove something. After five wrong tries it waits. Forgot it? `sudo ./install.sh --store --new-pin`, plus any other options you use.
 - It never removes other software to make an app fit, stops before the memory card gets full, and takes away only what it added itself. What you made with an app stays.

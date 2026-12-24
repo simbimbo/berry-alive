@@ -206,7 +206,7 @@ class Screen(Plain):
     def arrange(self):
         """Fits the main window of what is open above the bar, and puts its questions in the middle."""
         j, high, new = self.cur, self.room(), False
-        now = dict(self.x.of({j.p.pid} | windows.session(j.p.pid), j.before))
+        now = dict(self.x.of({j.p.pid} | windows.session(j.p.pid), j.before, j.wins))
         j.wins = {w: j.wins.get(w) for w in now}
         for w, (x, y, wide, tall, *_) in now.items():
             if j.wins[w] is None:
@@ -218,7 +218,7 @@ class Screen(Plain):
                     high = self.room()
                 if j.wins[w] == 'main': self.x.place(w, 0, 0, self.w, high)
                 else: self.x.place(w, (self.w - wide) // 2, max(0, (high - tall) // 2), wide, tall)
-        if new: self.root.after(150, self.lift)
+        if new or self.x.over(int(self.root.wm_frame(), 16)): self.root.after(150, self.lift)
 
     def place(self):
         if not self.cur: return

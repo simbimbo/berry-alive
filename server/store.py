@@ -31,14 +31,12 @@ DAY = 86400
 APPS = [
     {'id': 'scratch', 'name': 'Scratch', 'group': 'Make and learn', 'say': 'Make games and stories by snapping blocks together.', 'packages': ['scratch3'], 'menu': 'scratch-desktop.desktop', 'big': True},
     {'id': 'thonny', 'name': 'Thonny', 'group': 'Make and learn', 'say': 'The friendliest way to write your first Python program.', 'packages': ['thonny'], 'menu': 'org.thonny.Thonny.desktop'},
-    {'id': 'sonicpi', 'name': 'Sonic Pi', 'group': 'Make and learn', 'say': 'Make music by writing code.', 'packages': ['sonic-pi'], 'menu': 'sonic-pi.desktop'},
     {'id': 'fritzing', 'name': 'Fritzing', 'group': 'Make and learn', 'say': 'Draw how to wire up your electronics project.', 'packages': ['fritzing', 'fritzing-parts'], 'menu': 'org.fritzing.Fritzing.desktop'},
     {'id': 'stellarium', 'name': 'Stellarium', 'group': 'Make and learn', 'say': 'See tonight\'s stars and planets, as from your own garden.', 'packages': ['stellarium'], 'menu': 'org.stellarium.Stellarium.desktop', 'big': True},
     {'id': 'gcompris', 'name': 'GCompris', 'group': 'For children', 'say': 'Over a hundred small learning games, from age 2 to 10.', 'packages': ['gcompris-qt'], 'menu': 'org.kde.gcompris.desktop'},
     {'id': 'tuxpaint', 'name': 'Tux Paint', 'group': 'For children', 'say': 'Drawing with big buttons, stamps and funny sounds.', 'packages': ['tuxpaint'], 'menu': 'tuxpaint.desktop'},
     {'id': 'supertux', 'name': 'SuperTux', 'group': 'Games', 'say': 'Run and jump through icy worlds.', 'packages': ['supertux'], 'menu': 'supertux2.desktop'},
-    {'id': 'kart', 'name': 'SuperTuxKart', 'group': 'Games', 'say': 'Colourful kart racing, alone or with friends.', 'packages': ['supertuxkart'], 'menu': 'supertuxkart.desktop', 'big': True},
-    {'id': 'luanti', 'name': 'Luanti', 'group': 'Games', 'say': 'Dig, build and explore a world of blocks.', 'packages': ['luanti', 'luanti-game-minetest'], 'menu': 'org.luanti.luanti.desktop', 'big': True},
+    {'id': 'luanti', 'name': 'Luanti', 'group': 'Games', 'say': 'Dig, build and explore a world of blocks.', 'packages': ['luanti', 'luanti-game-minetest'], 'menu': 'net.minetest.minetest.desktop', 'big': True},
     {'id': 'bubble', 'name': 'Frozen Bubble', 'group': 'Games', 'say': 'Shoot bubbles and match the colours.', 'packages': ['frozen-bubble'], 'menu': 'frozen-bubble.desktop'},
     {'id': 'cards', 'name': 'Solitaire', 'group': 'Games', 'say': 'Klondike, Spider and dozens of other card games.', 'packages': ['aisleriot'], 'menu': 'sol.desktop'},
     {'id': 'vlc', 'name': 'VLC', 'group': 'Pictures, music and video', 'say': 'Plays almost any video or music file.', 'packages': ['vlc'], 'menu': 'vlc.desktop'},
@@ -105,6 +103,10 @@ class Library:
             r['get'] = sum(int(n) for n in re.findall(r"^'\S+' \S+ (\d+)", self.ask(*self.command('--print-uris', '-qq', what, *packages))[1], re.M))
             r['space'] = 1024 * sum(int(n) for n in re.findall(r'^Installed-Size: (\d+)', self.ask('apt-cache', '--no-all-versions', 'show', *new)[1], re.M))
         return r
+
+    def unasked(self, packages):
+        """Those that came along with something else, and that nobody has asked for by name since."""
+        return self.ask('apt-mark', 'showauto', *packages)[1].split() if packages else []
 
     def run(self, args, tell):
         """Runs apt and passes on how far it is, as a number from 0 to 100."""
@@ -239,6 +241,10 @@ class Store:
         extra = [p for p in self.lib.plan('autoremove', a['packages'])['gone'] if p in mine and p not in main]
         gone = a['packages'] + extra
         p = self.lib.plan('remove', gone)
+        rest = self.lib.unasked(sorted(mine - set(gone) - {q for o in self.apps.values() for q in o['packages']}))
+        if rest:                                          # apt also keeps a part when it could stand in for one that is there. Gone too, if nothing breaks
+            more = self.lib.plan('remove', gone + rest)
+            if more['ok'] and not more['new'] and set(more['gone']) <= set(gone + rest): gone, p = gone + rest, more
         if not p['ok']: return p['why'], []
         if p['new'] or not set(p['gone']) <= mine | main: return 'Other software on this Pi needs it, so it stays.', []
         return '', gone

@@ -50,14 +50,19 @@ class Windows:
 
     def tops(self): return set(self.children(self.root))
 
-    def of(self, pids, before):
+    def over(self, bar):
+        """Whether something as wide as the screen lies on top of this window."""
+        all_, full = self.children(self.root), self.size(self.root)
+        return bar in all_ and any((s := self.size(w)) and s[4] and s[2] > .8 * full[2] and s[1] + s[3] > .95 * full[3] for w in all_[all_.index(bar) + 1:])
+
+    def of(self, pids, before, known=()):
         """The visible windows of these programs, without menus and tooltips. Some programs do not sign their windows: such a window
-        counts if it was not there `before` the program was started."""
-        out = []
+        counts if it was not there `before` the program was started. Some fill the whole screen by themselves, and are kept once `known`."""
+        out, full = [], self.size(self.root)
         for top in self.children(self.root):
             signed = [(w, v[0] & 0xffffffff) for w in [top] + self.children(top) if (v := self.values(w, self.PID))]                  # a window manager puts a frame around each
             for win in [w for w, pid in signed if pid in pids][:1] if signed else [top] if top not in before else []:
-                if (s := self.size(win)) and s[4] and not s[5] and s[2] > 30 and s[3] > 30: out.append((win, s))
+                if (s := self.size(win)) and s[4] and (not s[5] or win in known or s[2] >= full[2] and s[3] >= full[3]) and s[2] > 30 and s[3] > 30: out.append((win, s))
         return out
 
     def place(self, win, x, y, w, h):
