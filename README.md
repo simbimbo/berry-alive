@@ -10,6 +10,16 @@ Berry Alive draws the Pi it runs on, live, in your browser. Data moves along the
 
 **Nothing moves unless a reading is behind it.** If a dot travels from the USB port to the processor, that is USB traffic.
 
+## Where it stands
+
+**Version 0.3.0 is an early test version.** Expect rough edges, and please [tell us what goes wrong](https://github.com/simbimbo/berry-alive/issues).
+
+| | |
+| --- | --- |
+| Tried on a real Pi | On a Pi 5: the picture, the check-up and every app in the store. On a Pi 4: the home screen, the welcome, joining Wi-Fi, restarting, and one-tap updates with a test key |
+| Only tried with made-up readings | The drawings for all other models |
+| Not tried yet | The ready-made card for everyone: no Pi has been started from it, and its country step and first password have never run on a real card. An earlier, private card did start on a Pi 4. Also: turning the Pi off from the screen, pairing a real keyboard or mouse, switching a real pin |
+
 ## Start at home
 
 The first screen is for everyone. The berry says how the Pi is doing, and next to it are a few big buttons. On the Pi's own screen, with `--screen`, a short welcome says hello, helps you get online and suggests a first app. From there you can open apps, join a **Wi-Fi** network by touch, add a wireless keyboard or mouse, and **turn the Pi off** safely.
@@ -79,7 +89,7 @@ With `sudo ./install.sh --updates` (plus the other options you use), the Pi's ow
 
 Once a day it asks `appalogue.com` if there is something new. It only accepts a version that is signed with Berry Alive's own key and is newer than yours, so a website that was broken into cannot put anything else on your Pi. Other devices on your network cannot start an update.
 
-*New: no update has been published this way yet, so for now it finds nothing.*
+*New: 0.3.0 is the first version published this way, so there is nothing newer to find yet.*
 
 ## Use the terminal
 
@@ -138,7 +148,7 @@ To update, run `git pull` and then `sudo ./install.sh` again with the same optio
 
 ## A ready-made card
 
-`sudo tools/make-card.sh FOLDER` makes one image file with Raspberry Pi OS and Berry Alive on it, to put on a memory card. It is new and has not been tried on a real Pi yet.
+`sudo tools/make-card.sh FOLDER` makes one image file with Raspberry Pi OS and Berry Alive on it, to put on a memory card. It is an early test version: no real Pi has been started from it yet.
 
 A card like that knows nothing about its owner. The welcome asks for the country, which sets the Wi-Fi rules, the keyboard and the time, then for the Wi-Fi. Tux Paint and Frozen Bubble are already there, so the first tap opens something. A password can be set later, under How is my Pi?. Until there is one, nobody can sign in from another device and `sudo` does not work. The app store and updates work without it. The first password can be chosen by whoever is at the Pi's own screen, once. It goes straight to the system, and is never part of a command, the recordings or the logs. Berry Alive runs nothing you downloaded until there is a password, because a program could otherwise choose it and take over the Pi. It cannot stop a program that you start in another way before that, such as from the desktop's own file manager.
 
@@ -163,7 +173,7 @@ The picture follows what your Pi can measure. Missing sensors are left out, neve
 | Power use in watts, supply voltage | ✓ | | | |
 | Fan, NVMe drives | if fitted | | | |
 
-So far it has only been tested on a real **Raspberry Pi 5**. The other drawings have been checked with made-up readings. Live pins and the installer's `--terminal` option are new and have only been tried in demo mode or a preview. If you run it on another model, please open an issue and say how it went. A 400, 500 or compute module is drawn as its closest relative.
+So far it has been tested on a real **Raspberry Pi 5** and **Raspberry Pi 4**. The other drawings have been checked with made-up readings. Live pins and the installer's `--terminal` option are new and have only been tried in demo mode or a preview. If you run it on another model, please open an issue and say how it went. A 400, 500 or compute module is drawn as its closest relative.
 
 ## Privacy and safety
 

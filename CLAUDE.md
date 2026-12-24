@@ -20,4 +20,4 @@ A live, animated picture of the one Raspberry Pi it runs on. `README.md` says wh
 ## Checks
 - `python3 -m unittest discover tests`
 - Look at the page in every model: `python3 server/berry_alive.py --demo pi5` (also `pi4`, `pi3`, `zero`), wide and phone-sized.
-- Say plainly which models were tested on real hardware. So far that is only the Pi 5.
+- Say plainly which models were tested on real hardware. So far that is the Pi 5 and the Pi 4.
